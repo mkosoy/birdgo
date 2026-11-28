@@ -26,7 +26,7 @@ export function buildLeafletHtml(options: { apiBaseUrl?: string } = {}): string 
     .skyfriend-tag { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 10px; background: linear-gradient(135deg, #735eea, #29bedd); color: white; font-size: 10px; font-weight: 900; vertical-align: middle; }
     .user-marker { position: relative; width: 22px; height: 22px; background: #2878d1; border: 3px solid white; box-shadow: 0 0 0 2px #2878d1; }
     .player-marker { width: 34px; height: 34px; background: linear-gradient(145deg, #7d64f2, #4633a7); border: 3px solid white; box-shadow: 0 0 0 2px rgba(125,100,242,.34), 0 3px 8px rgba(0,0,0,.3); overflow: hidden; color: white; font-size: 15px; font-weight: 900; }
-    .player-marker img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .player-marker img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
     .player-popup { min-width: 205px; color: #173c2b; line-height: 1.35; }
     .player-popup-name { font-weight: 900; font-size: 15px; }
     .player-popup-copy { color: #53675a; font-size: 12px; margin-top: 3px; }
@@ -261,7 +261,7 @@ ${speciesAudioScript()}
         return { latitude: player.latitude + Math.cos(angle) * radius, longitude: player.longitude + Math.sin(angle) * radius };
       }
       function playerMarkerHtml(player) {
-        if (typeof player.avatarImage === 'string' && /^data:image.(jpeg|jpg|png|webp);base64,/.test(player.avatarImage)) return '<img src="' + escapeHtml(player.avatarImage) + '" alt="" />';
+        if (typeof player.avatarImage === 'string' && /^data:image.(jpeg|jpg|png|webp);base64,/.test(player.avatarImage)) return escapeHtml((player.displayName || 'B').trim().charAt(0).toUpperCase() || 'B') + '<img src="' + escapeHtml(player.avatarImage) + '" alt="" onerror="this.remove()" />';
         return escapeHtml((player.displayName || 'B').trim().charAt(0).toUpperCase() || 'B');
       }
       function renderPlayers() {

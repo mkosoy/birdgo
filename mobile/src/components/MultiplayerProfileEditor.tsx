@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import type { TrainerProfile } from "../types";
@@ -24,6 +24,29 @@ async function resizedAvatar(uri: string, width: number, compress: number): Prom
   return dataUrl.length <= 120_000 ? dataUrl : undefined;
 }
 
+function pickWebImage(): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/jpeg,image/png,image/webp";
+    input.style.position = "fixed";
+    input.style.opacity = "0";
+    input.style.pointerEvents = "none";
+    input.style.left = "-1000px";
+    document.body.appendChild(input);
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) { resolve(undefined); return; }
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : undefined);
+      reader.onerror = () => resolve(undefined);
+      reader.readAsDataURL(file);
+      input.remove();
+    };
+    input.click();
+  });
+}
+
 export function MultiplayerProfileEditor({ profile, settings, onProfileChange, onSettingsChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -42,20 +65,25 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     setBusy(true);
     setError(undefined);
     try {
-      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permission.granted) {
-        setError("Photo access is needed to choose a profile photo.");
-        return;
+      let sourceUri: string | undefined;
+      if (Platform.OS === "web") {
+        sourceUri = await pickWebImage();
+      } else {
+        const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) {
+          setError("Photo access is needed to choose a profile photo.");
+          return;
+        }
+        const selected = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          allowsEditing: true,
+          aspect: [1, 1],
+          quality: 0.85,
+        });
+        sourceUri = selected.canceled ? undefined : selected.assets?.[0]?.uri;
       }
-      const selected = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.85,
-      });
-      const asset = selected.assets?.[0];
-      if (selected.canceled || !asset?.uri) return;
-      const dataUrl = await resizedAvatar(asset.uri, 192, 0.68) ?? await resizedAvatar(asset.uri, 128, 0.5);
+      if (!sourceUri) return;
+      const dataUrl = await resizedAvatar(sourceUri, 192, 0.68) ?? await resizedAvatar(sourceUri, 128, 0.5);
       if (!dataUrl) {
         setError("That photo is still too large after resizing. Try a simpler crop.");
         return;

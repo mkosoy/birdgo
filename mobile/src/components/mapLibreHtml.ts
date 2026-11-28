@@ -101,7 +101,8 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
     .nb-row.prismatic .nb-go { background: linear-gradient(135deg, #d6a525, #735eea); }
     .player-marker { position: absolute; width: 40px; height: 40px; background: linear-gradient(145deg, #7d64f2, #4633a7); border: 3px solid white; box-shadow: 0 0 0 2px rgba(125,100,242,.34), 0 3px 9px rgba(0,0,0,.32); cursor: pointer; overflow: hidden; }
     .player-marker::after { content: ''; position: absolute; left: calc(50% - 17px); bottom: -9px; width: 34px; height: 10px; border-radius: 50%; background: rgba(26,20,66,.34); filter: blur(1.2px); pointer-events: none; }
-    .player-marker img, .user-marker img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .player-marker img, .user-marker img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+    .player-marker span, .user-marker span { position: relative; z-index: 0; font-size: 15px; font-weight: 900; }
     .player-popup { min-width: 210px; color: #173c2b; }
     .player-popup-name { font-weight: 900; font-size: 15px; margin-bottom: 3px; }
     .player-popup-copy { color: #53675a; font-size: 12px; line-height: 16px; margin-top: 3px; }
@@ -675,7 +676,7 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
         return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
       }
       function personGlyph(profile) {
-        if (profile && typeof profile.avatarImage === 'string' && /^data:image.(jpeg|jpg|png|webp);base64,/.test(profile.avatarImage)) return '<img src="' + escapeHtml(profile.avatarImage) + '" alt="" />';
+        if (profile && typeof profile.avatarImage === 'string' && /^data:image.(jpeg|jpg|png|webp);base64,/.test(profile.avatarImage)) { var initial = escapeHtml(((profile.displayName || profile.name || 'B') + '').trim().charAt(0).toUpperCase() || 'B'); return '<span>' + initial + '</span><img src="' + escapeHtml(profile.avatarImage) + '" alt="" onerror="this.remove()" />'; }
         var accent = safeSvgColor(profile && profile.accentColor, '#ffffff');
         var accessory = profile && ['none', 'cap', 'visor', 'hood'].indexOf(profile.accessory) >= 0 ? profile.accessory : 'cap';
         var accessorySvg = '';
