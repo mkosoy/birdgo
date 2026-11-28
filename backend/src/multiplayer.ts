@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { readFile, writeFile } from "node:fs/promises";
 
 export interface MultiplayerProfile {
@@ -62,6 +63,12 @@ const PRESENCE_TTL_MS = 3 * 60 * 1000;
 const PRESENCE_PRECISION_METERS = 250;
 const ACTIVITY_PRECISION_METERS = 1000;
 const AVATAR_MAX_CHARS = 120_000;
+const PLAYER_ID_PATTERN = /^(?:[a-f0-9]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+function validPlayerId(value: string): boolean {
+  return PLAYER_ID_PATTERN.test(value);
+}
+
 const validColors = new Set(["#2f8ee8", "#2f7d5b", "#7d64f2", "#d97941", "#c94f7c", "#263d78"]);
 const validAccentColors = new Set(["#ffffff", "#ffd766", "#72e7ff", "#65d184", "#f0a6c1", "#d7ccff"]);
 const validAccessories = new Set(["none", "cap", "visor", "hood"]);
@@ -76,6 +83,33 @@ function kvUrl(): string | undefined {
 
 function kvToken(): string | undefined {
   return process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
+}
+
+function supabaseUrl(): string | undefined {
+  return process.env.SUPABASE_URL;
+}
+
+function supabaseServiceKey(): string | undefined {
+  return process.env.SUPABASE_SERVICE_ROLE_KEY;
+}
+
+function useSupabase(): boolean {
+  return !localStoreFile() && Boolean(supabaseUrl() && supabaseServiceKey());
+}
+
+let supabaseClient: SupabaseClient | undefined;
+
+function supabase(): SupabaseClient {
+  if (!supabaseClient) {
+    supabaseClient = createClient(supabaseUrl() ?? "", supabaseServiceKey() ?? "", {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+  }
+  return supabaseClient;
+}
+
+function supabaseError(error: { message?: string } | null): void {
+  if (error) throw new Error(error.message ?? "Supabase request failed.");
 }
 
 async function upstashCommand<T>(command: unknown[]): Promise<T> {
@@ -119,7 +153,7 @@ function enqueueLocalWrite<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 export function multiplayerStorageConfigured(): boolean {
-  return Boolean(localStoreFile() || (kvUrl() && kvToken()));
+  return Boolean(localStoreFile() || useSupabase() || (kvUrl() && kvToken()));
 }
 
 export function playerIdFromSecret(secret: string): string {
@@ -147,6 +181,71 @@ function blockedByKey(playerId: string): string {
 }
 
 const geoKey = "birdgo:multiplayer:geo";
+
+function profileToRow(profile: MultiplayerProfile): Record<string, unknown> {
+  return {
+    player_id: profile.playerId,
+    display_name: profile.displayName,
+    avatar_color: profile.avatarColor,
+    accent_color: profile.accentColor,
+    accessory: profile.accessory,
+    avatar_image: profile.avatarImage ?? null,
+    bio: profile.bio ?? null,
+    share_presence: profile.sharePresence,
+    share_activity: profile.shareActivity,
+    updated_at: profile.updatedAt,
+  };
+}
+
+function profileFromRow(row: Record<string, unknown>): MultiplayerProfile {
+  return {
+    playerId: String(row.player_id),
+    displayName: String(row.display_name ?? "Birder"),
+    avatarColor: String(row.avatar_color ?? "#2f8ee8") as MultiplayerProfile["avatarColor"],
+    accentColor: String(row.accent_color ?? "#ffffff"),
+    accessory: String(row.accessory ?? "cap") as MultiplayerProfile["accessory"],
+    avatarImage: typeof row.avatar_image === "string" ? row.avatar_image : undefined,
+    bio: typeof row.bio === "string" ? row.bio : undefined,
+    sharePresence: row.share_presence !== false,
+    shareActivity: row.share_activity !== false,
+    updatedAt: String(row.updated_at ?? new Date().toISOString()),
+  };
+}
+
+function presenceFromRow(row: Record<string, unknown>): MultiplayerPresence {
+  return {
+    playerId: String(row.player_id),
+    latitude: Number(row.latitude),
+    longitude: Number(row.longitude),
+    precisionMeters: Number(row.precision_meters ?? PRESENCE_PRECISION_METERS),
+    lastSeenAt: String(row.last_seen_at),
+  };
+}
+
+function activityToRow(playerId: string, activity: MultiplayerCaptureActivity): Record<string, unknown> {
+  return {
+    player_id: playerId,
+    species_code: activity.speciesCode,
+    com_name: activity.comName,
+    sci_name: activity.sciName ?? null,
+    captured_at: activity.capturedAt,
+    latitude: activity.latitude,
+    longitude: activity.longitude,
+    precision_meters: activity.precisionMeters,
+  };
+}
+
+function activityFromRow(row: Record<string, unknown>): MultiplayerCaptureActivity {
+  return {
+    speciesCode: String(row.species_code),
+    comName: String(row.com_name),
+    sciName: typeof row.sci_name === "string" ? row.sci_name : undefined,
+    capturedAt: String(row.captured_at),
+    latitude: Number(row.latitude),
+    longitude: Number(row.longitude),
+    precisionMeters: Number(row.precision_meters ?? ACTIVITY_PRECISION_METERS),
+  };
+}
 
 function cleanText(value: unknown, maxLength: number): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -208,8 +307,13 @@ export function sanitizeProfileInput(playerId: string, input: MultiplayerProfile
 }
 
 export async function readProfile(playerId: string): Promise<MultiplayerProfile | undefined> {
-  if (!/^[a-f0-9]{32}$/.test(playerId)) return undefined;
+  if (!validPlayerId(playerId)) return undefined;
   if (localStoreFile()) return (await readLocalStore()).profiles[playerId];
+  if (useSupabase()) {
+    const { data, error } = await supabase().from("birdgo_profiles").select("*").eq("player_id", playerId).maybeSingle();
+    supabaseError(error);
+    return data ? profileFromRow(data) : undefined;
+  }
   return parseJson<MultiplayerProfile>(await upstashCommand<string | null>(["GET", profileKey(playerId)]));
 }
 
@@ -220,6 +324,11 @@ async function deletePresence(playerId: string): Promise<void> {
       delete store.presence[playerId];
       await writeLocalStore(store);
     });
+    return;
+  }
+  if (useSupabase()) {
+    const { error } = await supabase().from("birdgo_presence").delete().eq("player_id", playerId);
+    supabaseError(error);
     return;
   }
   await upstashCommand(["DEL", presenceKey(playerId)]);
@@ -235,6 +344,11 @@ async function deleteActivity(playerId: string): Promise<void> {
     });
     return;
   }
+  if (useSupabase()) {
+    const { error } = await supabase().from("birdgo_activity").delete().eq("player_id", playerId);
+    supabaseError(error);
+    return;
+  }
   await upstashCommand(["DEL", activityKey(playerId)]);
 }
 
@@ -248,6 +362,9 @@ export async function writeProfile(secret: string, input: MultiplayerProfileInpu
       store.profiles[playerId] = profile;
       await writeLocalStore(store);
     });
+  } else if (useSupabase()) {
+    const { error } = await supabase().from("birdgo_profiles").upsert(profileToRow(profile), { onConflict: "player_id" });
+    supabaseError(error);
   } else {
     await upstashCommand(["SET", profileKey(playerId), JSON.stringify(profile)]);
   }
@@ -277,6 +394,17 @@ export async function writePresence(secret: string, latitude: number, longitude:
       store.presence[playerId] = presence;
       await writeLocalStore(store);
     });
+    return presence;
+  }
+  if (useSupabase()) {
+    const { error } = await supabase().from("birdgo_presence").upsert({
+      player_id: playerId,
+      latitude: presence.latitude,
+      longitude: presence.longitude,
+      precision_meters: presence.precisionMeters,
+      last_seen_at: presence.lastSeenAt,
+    }, { onConflict: "player_id" });
+    supabaseError(error);
     return presence;
   }
   await upstashCommand(["SET", presenceKey(playerId), JSON.stringify(presence)]);
@@ -323,6 +451,18 @@ export async function writeActivity(secret: string, input: { speciesCode?: unkno
     });
     return activity;
   }
+  if (useSupabase()) {
+    const { error } = await supabase().from("birdgo_activity").insert(activityToRow(playerId, activity));
+    supabaseError(error);
+    const { data: rows, error: readError } = await supabase().from("birdgo_activity").select("id").eq("player_id", playerId).order("captured_at", { ascending: false }).limit(20);
+    supabaseError(readError);
+    const staleIds = (rows ?? []).slice(5).map((row) => row.id).filter(Boolean);
+    if (staleIds.length) {
+      const { error: pruneError } = await supabase().from("birdgo_activity").delete().in("id", staleIds);
+      supabaseError(pruneError);
+    }
+    return activity;
+  }
   const existing = normalizeActivities(parseJson<MultiplayerCaptureActivity | MultiplayerCaptureActivity[]>(await upstashCommand<string | null>(["GET", activityKey(playerId)])));
   await upstashCommand(["SET", activityKey(playerId), JSON.stringify([activity, ...existing].slice(0, 5))]);
   return activity;
@@ -330,6 +470,12 @@ export async function writeActivity(secret: string, input: { speciesCode?: unkno
 
 export async function readActivities(playerId: string): Promise<MultiplayerCaptureActivity[]> {
   if (localStoreFile()) return normalizeActivities((await readLocalStore()).activity[playerId]);
+  if (useSupabase()) {
+    const cutoff = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+    const { data, error } = await supabase().from("birdgo_activity").select("*").eq("player_id", playerId).gte("captured_at", cutoff).order("captured_at", { ascending: false }).limit(5);
+    supabaseError(error);
+    return normalizeActivities((data ?? []).map((row) => activityFromRow(row)));
+  }
   return normalizeActivities(parseJson<MultiplayerCaptureActivity | MultiplayerCaptureActivity[]>(await upstashCommand<string | null>(["GET", activityKey(playerId)])));
 }
 
@@ -338,14 +484,26 @@ export async function readActivity(playerId: string): Promise<MultiplayerCapture
 }
 
 function uniqueIds(value: unknown): string[] {
-  return Array.isArray(value) ? Array.from(new Set(value.filter((entry): entry is string => typeof entry === "string" && /^[a-f0-9]{32}$/.test(entry)))).slice(0, 100) : [];
+  return Array.isArray(value) ? Array.from(new Set(value.filter((entry): entry is string => typeof entry === "string" && validPlayerId(entry)))).slice(0, 100) : [];
 }
 
 export async function readBlockRelations(playerId: string): Promise<{ blocked: string[]; blockedBy: string[] }> {
-  if (!/^[a-f0-9]{32}$/.test(playerId)) return { blocked: [], blockedBy: [] };
+  if (!validPlayerId(playerId)) return { blocked: [], blockedBy: [] };
   if (localStoreFile()) {
     const store = await readLocalStore();
     return { blocked: uniqueIds(store.blocks[playerId]), blockedBy: uniqueIds(store.blockedBy[playerId]) };
+  }
+  if (useSupabase()) {
+    const [outgoing, incoming] = await Promise.all([
+      supabase().from("birdgo_blocks").select("blocked_id").eq("blocker_id", playerId).limit(100),
+      supabase().from("birdgo_blocks").select("blocker_id").eq("blocked_id", playerId).limit(100),
+    ]);
+    supabaseError(outgoing.error);
+    supabaseError(incoming.error);
+    return {
+      blocked: uniqueIds((outgoing.data ?? []).map((row) => row.blocked_id)),
+      blockedBy: uniqueIds((incoming.data ?? []).map((row) => row.blocker_id)),
+    };
   }
   const [blocked, blockedBy] = await Promise.all([
     upstashCommand<string | null>(["GET", blocksKey(playerId)]),
@@ -356,7 +514,7 @@ export async function readBlockRelations(playerId: string): Promise<{ blocked: s
 
 export async function writeBlock(secret: string, targetPlayerId: string, blocked: boolean): Promise<void> {
   const playerId = playerIdFromSecret(secret);
-  if (!/^[a-f0-9]{32}$/.test(targetPlayerId) || targetPlayerId === playerId) throw new Error("A valid target player is required.");
+  if (!validPlayerId(targetPlayerId) || targetPlayerId === playerId) throw new Error("A valid target player is required.");
   if (localStoreFile()) {
     await enqueueLocalWrite(async () => {
       const store = await readLocalStore();
@@ -373,6 +531,16 @@ export async function writeBlock(secret: string, targetPlayerId: string, blocked
       store.blockedBy[targetPlayerId] = Array.from(incoming);
       await writeLocalStore(store);
     });
+    return;
+  }
+  if (useSupabase()) {
+    if (blocked) {
+      const { error } = await supabase().from("birdgo_blocks").upsert({ blocker_id: playerId, blocked_id: targetPlayerId }, { onConflict: "blocker_id,blocked_id" });
+      supabaseError(error);
+    } else {
+      const { error } = await supabase().from("birdgo_blocks").delete().eq("blocker_id", playerId).eq("blocked_id", targetPlayerId);
+      supabaseError(error);
+    }
     return;
   }
   const [rawOutgoing, rawIncoming] = await Promise.all([
@@ -426,6 +594,39 @@ export async function readNearbyPlayers(latitude: number, longitude: number, rad
         const recentCaptures = profile?.shareActivity ? normalizeActivities(store.activity[presence.playerId]) : [];
         return profile?.sharePresence ? [{ profile: publicProfile(profile), presence, recentCapture: recentCaptures[0], recentCaptures }] : [];
       });
+  }
+  if (useSupabase()) {
+    const { data: presenceRows, error: presenceError } = await supabase().rpc("birdgo_nearby_presence", {
+      in_lat: latitude,
+      in_lng: longitude,
+      in_radius_km: boundedRadius,
+      in_limit: boundedLimit,
+    });
+    supabaseError(presenceError);
+    const candidates = ((presenceRows ?? []) as Record<string, unknown>[]).map((row) => presenceFromRow(row)).filter((presence) => activePresence(presence, now));
+    const playerIds = candidates.map((presence) => presence.playerId);
+    if (!playerIds.length) return [];
+    const { data: profileRows, error: profilesError } = await supabase().from("birdgo_profiles").select("*").in("player_id", playerIds);
+    supabaseError(profilesError);
+    const profiles = new Map((profileRows ?? []).map((row) => [String(row.player_id), profileFromRow(row)]));
+    const cutoff = new Date(now - 48 * 60 * 60 * 1000).toISOString();
+    const { data: activityRows, error: activityError } = await supabase().from("birdgo_activity").select("*").in("player_id", playerIds).gte("captured_at", cutoff).order("captured_at", { ascending: false }).limit(playerIds.length * 5);
+    supabaseError(activityError);
+    const activities = new Map<string, MultiplayerCaptureActivity[]>();
+    for (const row of activityRows ?? []) {
+      const playerId = String(row.player_id);
+      const entries = activities.get(playerId) ?? [];
+      if (entries.length < 5) entries.push(activityFromRow(row));
+      activities.set(playerId, entries);
+    }
+    const players: NearbyPlayer[] = [];
+    for (const presence of candidates) {
+      const profile = profiles.get(presence.playerId);
+      if (!profile?.sharePresence) continue;
+      const recentCaptures = profile.shareActivity ? activities.get(presence.playerId) ?? [] : [];
+      players.push({ profile: publicProfile(profile), presence, recentCapture: recentCaptures[0], recentCaptures });
+    }
+    return players;
   }
   const members = await upstashCommand<string[]>(["GEOSEARCH", geoKey, "FROMLONLAT", longitude, latitude, "BYRADIUS", boundedRadius, "km", "ASC", "COUNT", boundedLimit]);
   const players: NearbyPlayer[] = [];
