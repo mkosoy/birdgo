@@ -85,13 +85,13 @@ export function FriendInvitePanel({ account }: { account: MultiplayerAccountSess
 
   return <View style={styles.card}>
     <Text style={styles.title}>Friends & rewards</Text>
-    <Pressable accessibilityRole="button" accessibilityLabel="Copy friend invite link" disabled={busy} onPress={() => void inviteFriend()}>
-      <Text style={styles.actionText}>{busy ? "Working…" : social?.pendingInvite ? `Copy invite ${social.pendingInvite.code}` : "Invite a friend"}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel="Copy friend invite link" style={styles.primaryButton} disabled={busy} onPress={() => void inviteFriend()}>
+      <Text style={styles.primaryButtonText}>{busy ? "Working…" : social?.pendingInvite ? `Copy invite ${social.pendingInvite.code}` : "Invite a friend"}</Text>
     </Pressable>
     {social?.pendingInvite ? <Text style={styles.copy}>Single-use code: {social.pendingInvite.code}</Text> : null}
     <TextInput value={inviteCode} onChangeText={setInviteCode} placeholder="Redeem invite code" placeholderTextColor="#789086" style={styles.inviteInput} autoCapitalize="none" />
     {inviteCode.trim() ? <Text style={styles.copy}>Invite code ready. Redeem it to add your friend.</Text> : null}
-    {inviteCode.trim() ? <Pressable accessibilityRole="button" accessibilityLabel="Redeem invite code" disabled={busy} onPress={() => void redeemInvite()}><Text style={styles.actionText}>Redeem invite</Text></Pressable> : null}
+    {inviteCode.trim() ? <Pressable accessibilityRole="button" accessibilityLabel="Redeem invite code" style={styles.secondaryButton} disabled={busy} onPress={() => void redeemInvite()}><Text style={styles.primaryButtonText}>Redeem invite</Text></Pressable> : null}
     {notice ? <Text style={styles.notice}>{notice}</Text> : null}
     {error ? <Text style={styles.error}>{error}</Text> : null}
     {social?.friends.length ? <View style={styles.friendList}>{social.friends.slice(0, 5).map((friend) => {
@@ -115,7 +115,9 @@ const styles = StyleSheet.create({
   card: { borderRadius: 12, padding: 11, backgroundColor: "#ffffff", gap: 7 },
   title: { color: "#173c2b", fontWeight: "900", fontSize: 13 },
   copy: { color: "#52665a", fontSize: 12, lineHeight: 17 },
-  actionText: { color: "#2f7d5b", fontSize: 12, fontWeight: "900" },
+  primaryButton: { minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#2f7d5b", paddingHorizontal: 14 },
+  secondaryButton: { minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#173c2b", paddingHorizontal: 14 },
+  primaryButtonText: { color: "#ffffff", fontSize: 12, fontWeight: "900" },
   inviteInput: { minHeight: 42, borderRadius: 10, paddingHorizontal: 11, backgroundColor: "#edf6ef", color: "#173c2b", fontSize: 13 },
   notice: { color: "#2f7d5b", fontSize: 12, fontWeight: "800" },
   error: { color: "#9a3d3d", fontSize: 12, fontWeight: "700" },
