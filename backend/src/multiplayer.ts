@@ -528,13 +528,12 @@ export async function readMultiplayerSocial(playerId: string): Promise<Multiplay
   const relations = await readBlockRelations(playerId).catch(() => ({ blocked: [], blockedBy: [] }));
   const hidden = new Set([...relations.blocked, ...relations.blockedBy]);
   friendIds = friendIds.filter((friendId) => !hidden.has(friendId));
-  const friends = [];
-  for (const friendId of friendIds.slice(0, 50)) {
+  const friends = await Promise.all(friendIds.slice(0, 50).map(async (friendId) => {
     const profile = await readProfile(friendId).catch(() => undefined);
     const recentCaptures = profile?.shareActivity ? await readActivities(friendId).catch(() => []) : [];
     const recentCapture = recentCaptures[0];
-    friends.push({ playerId: friendId, displayName: profile?.displayName, avatarColor: profile?.avatarColor, accentColor: profile?.accentColor, accessory: profile?.accessory, avatarImage: profile?.avatarImage, bio: profile?.bio, ...(recentCapture ? { recentCapture } : {}), ...(recentCaptures.length ? { recentCaptures } : {}) });
-  }
+    return { playerId: friendId, displayName: profile?.displayName, avatarColor: profile?.avatarColor, accentColor: profile?.accentColor, accessory: profile?.accessory, avatarImage: profile?.avatarImage, bio: profile?.bio, ...(recentCapture ? { recentCapture } : {}), ...(recentCaptures.length ? { recentCaptures } : {}) };
+  }));
   return { friends, rewards, pendingInvite };
 }
 
