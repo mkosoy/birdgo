@@ -40,12 +40,21 @@ export interface NearbyPlayer {
   recentCaptures?: MultiplayerCaptureActivity[];
 }
 
+export interface MultiplayerAccount {
+  authUserId: string;
+  playerId: string;
+  email?: string;
+  updatedAt: string;
+}
+
 interface MultiplayerLocalStore {
   profiles: Record<string, MultiplayerProfile>;
   presence: Record<string, MultiplayerPresence>;
   activity: Record<string, MultiplayerCaptureActivity | MultiplayerCaptureActivity[]>;
   blocks: Record<string, string[]>;
   blockedBy: Record<string, string[]>;
+  accounts: Record<string, MultiplayerAccount>;
+  accountLinks: Record<string, { authUserId: string; playerId: string; createdAt: string }>;
 }
 
 export interface MultiplayerProfileInput {
@@ -129,12 +138,12 @@ async function upstashCommand<T>(command: unknown[]): Promise<T> {
 
 async function readLocalStore(): Promise<MultiplayerLocalStore> {
   const file = localStoreFile();
-  if (!file) return { profiles: {}, presence: {}, activity: {}, blocks: {}, blockedBy: {} };
+  if (!file) return { profiles: {}, presence: {}, activity: {}, blocks: {}, blockedBy: {}, accounts: {}, accountLinks: {} };
   try {
     const parsed = JSON.parse(await readFile(file, "utf8")) as Partial<MultiplayerLocalStore>;
-    return { profiles: parsed.profiles ?? {}, presence: parsed.presence ?? {}, activity: parsed.activity ?? {}, blocks: parsed.blocks ?? {}, blockedBy: parsed.blockedBy ?? {} };
+    return { profiles: parsed.profiles ?? {}, presence: parsed.presence ?? {}, activity: parsed.activity ?? {}, blocks: parsed.blocks ?? {}, blockedBy: parsed.blockedBy ?? {}, accounts: parsed.accounts ?? {}, accountLinks: parsed.accountLinks ?? {} };
   } catch {
-    return { profiles: {}, presence: {}, activity: {}, blocks: {}, blockedBy: {} };
+    return { profiles: {}, presence: {}, activity: {}, blocks: {}, blockedBy: {}, accounts: {}, accountLinks: {} };
   }
 }
 
@@ -160,6 +169,10 @@ export function playerIdFromSecret(secret: string): string {
   return createHash("sha256").update(secret).digest("hex").slice(0, 32);
 }
 
+export function playerIdFromAuthUser(authUserId: string): string {
+  return createHash("sha256").update(`birdgo-auth:${authUserId.toLowerCase()}`).digest("hex").slice(0, 32);
+}
+
 function profileKey(playerId: string): string {
   return `birdgo:multiplayer:profile:${playerId}`;
 }
@@ -178,6 +191,14 @@ function blocksKey(playerId: string): string {
 
 function blockedByKey(playerId: string): string {
   return `birdgo:multiplayer:blocked-by:${playerId}`;
+}
+
+function accountKey(authUserId: string): string {
+  return `birdgo:multiplayer:account:${authUserId.toLowerCase()}`;
+}
+
+function accountLinkKey(legacyPlayerId: string): string {
+  return `birdgo:multiplayer:account-link:${legacyPlayerId}`;
 }
 
 const geoKey = "birdgo:multiplayer:geo";
@@ -352,8 +373,86 @@ async function deleteActivity(playerId: string): Promise<void> {
   await upstashCommand(["DEL", activityKey(playerId)]);
 }
 
-export async function writeProfile(secret: string, input: MultiplayerProfileInput): Promise<MultiplayerProfile> {
-  const playerId = playerIdFromSecret(secret);
+export async function writeAccountLink(legacyPlayerId: string, authUserId: string, playerId: string): Promise<void> {
+  const link = { authUserId: authUserId.toLowerCase(), playerId, createdAt: new Date().toISOString() };
+  if (localStoreFile()) {
+    await enqueueLocalWrite(async () => {
+      const store = await readLocalStore();
+      store.accountLinks[legacyPlayerId] = link;
+      await writeLocalStore(store);
+    });
+    return;
+  }
+  if (useSupabase()) {
+    const { error } = await supabase().from("birdgo_account_links").upsert({
+      legacy_player_id: legacyPlayerId,
+      auth_user_id: link.authUserId,
+      player_id: playerId,
+      created_at: link.createdAt,
+    }, { onConflict: "legacy_player_id" });
+    supabaseError(error);
+    return;
+  }
+  await upstashCommand(["SET", accountLinkKey(legacyPlayerId), JSON.stringify(link)]);
+}
+
+export async function readAccountLink(legacyPlayerId: string): Promise<{ authUserId: string; playerId: string; createdAt: string } | undefined> {
+  if (localStoreFile()) return (await readLocalStore()).accountLinks[legacyPlayerId];
+  if (useSupabase()) {
+    const { data, error } = await supabase().from("birdgo_account_links").select("*").eq("legacy_player_id", legacyPlayerId).maybeSingle();
+    supabaseError(error);
+    return data ? { authUserId: String(data.auth_user_id), playerId: String(data.player_id), createdAt: String(data.created_at) } : undefined;
+  }
+  return parseJson<{ authUserId: string; playerId: string; createdAt: string }>(await upstashCommand<string | null>(["GET", accountLinkKey(legacyPlayerId)]));
+}
+
+export async function writeAccount(authUserId: string, email?: string): Promise<MultiplayerAccount> {
+  const normalizedAuthUserId = authUserId.toLowerCase();
+  const account: MultiplayerAccount = {
+    authUserId: normalizedAuthUserId,
+    playerId: playerIdFromAuthUser(normalizedAuthUserId),
+    email,
+    updatedAt: new Date().toISOString(),
+  };
+  if (localStoreFile()) {
+    await enqueueLocalWrite(async () => {
+      const store = await readLocalStore();
+      store.accounts[normalizedAuthUserId] = account;
+      await writeLocalStore(store);
+    });
+    return account;
+  }
+  if (useSupabase()) {
+    const { error } = await supabase().from("birdgo_accounts").upsert({
+      auth_user_id: normalizedAuthUserId,
+      player_id: account.playerId,
+      email: email ?? null,
+      updated_at: account.updatedAt,
+    }, { onConflict: "auth_user_id" });
+    supabaseError(error);
+    return account;
+  }
+  await upstashCommand(["SET", accountKey(normalizedAuthUserId), JSON.stringify(account)]);
+  return account;
+}
+
+export async function readAccount(authUserId: string): Promise<MultiplayerAccount | undefined> {
+  const normalizedAuthUserId = authUserId.toLowerCase();
+  if (localStoreFile()) return (await readLocalStore()).accounts[normalizedAuthUserId];
+  if (useSupabase()) {
+    const { data, error } = await supabase().from("birdgo_accounts").select("*").eq("auth_user_id", normalizedAuthUserId).maybeSingle();
+    supabaseError(error);
+    return data ? {
+      authUserId: String(data.auth_user_id),
+      playerId: String(data.player_id),
+      email: typeof data.email === "string" ? data.email : undefined,
+      updatedAt: String(data.updated_at),
+    } : undefined;
+  }
+  return parseJson<MultiplayerAccount>(await upstashCommand<string | null>(["GET", accountKey(normalizedAuthUserId)]));
+}
+
+export async function writeProfileForPlayer(playerId: string, input: MultiplayerProfileInput): Promise<MultiplayerProfile> {
   const existing = await readProfile(playerId);
   const profile = sanitizeProfileInput(playerId, input, existing);
   if (localStoreFile()) {
@@ -373,8 +472,11 @@ export async function writeProfile(secret: string, input: MultiplayerProfileInpu
   return profile;
 }
 
-export async function writePresence(secret: string, latitude: number, longitude: number, visible: boolean): Promise<MultiplayerPresence | undefined> {
-  const playerId = playerIdFromSecret(secret);
+export async function writeProfile(secret: string, input: MultiplayerProfileInput): Promise<MultiplayerProfile> {
+  return writeProfileForPlayer(playerIdFromSecret(secret), input);
+}
+
+export async function writePresenceForPlayer(playerId: string, latitude: number, longitude: number, visible: boolean): Promise<MultiplayerPresence | undefined> {
   const profile = await readProfile(playerId);
   if (!profile) throw new Error("Profile is required before sharing presence.");
   if (!visible || !profile.sharePresence) {
@@ -418,8 +520,7 @@ function normalizeActivities(value: MultiplayerCaptureActivity | MultiplayerCapt
   return entries.filter((entry) => entry && typeof entry.comName === "string" && Date.parse(entry.capturedAt) >= cutoff).slice(0, 5);
 }
 
-export async function writeActivity(secret: string, input: { speciesCode?: unknown; comName?: unknown; sciName?: unknown; capturedAt?: unknown; latitude?: unknown; longitude?: unknown }): Promise<MultiplayerCaptureActivity | undefined> {
-  const playerId = playerIdFromSecret(secret);
+export async function writeActivityForPlayer(playerId: string, input: { speciesCode?: unknown; comName?: unknown; sciName?: unknown; capturedAt?: unknown; latitude?: unknown; longitude?: unknown }): Promise<MultiplayerCaptureActivity | undefined> {
   const profile = await readProfile(playerId);
   if (!profile) throw new Error("Profile is required before sharing activity.");
   if (!profile.shareActivity) {
@@ -468,6 +569,55 @@ export async function writeActivity(secret: string, input: { speciesCode?: unkno
   return activity;
 }
 
+export async function writePresence(secret: string, latitude: number, longitude: number, visible: boolean): Promise<MultiplayerPresence | undefined> {
+  return writePresenceForPlayer(playerIdFromSecret(secret), latitude, longitude, visible);
+}
+
+export async function writeActivity(secret: string, input: { speciesCode?: unknown; comName?: unknown; sciName?: unknown; capturedAt?: unknown; latitude?: unknown; longitude?: unknown }): Promise<MultiplayerCaptureActivity | undefined> {
+  return writeActivityForPlayer(playerIdFromSecret(secret), input);
+}
+
+export async function migrateGuestProfile(secret: string, authUserId: string, email?: string): Promise<{ account: MultiplayerAccount; profile: MultiplayerProfile; migratedGuest: boolean }> {
+  const account = await writeAccount(authUserId, email);
+  const targetPlayerId = account.playerId;
+  const legacyPlayerId = playerIdFromSecret(secret);
+  const existingLink = await readAccountLink(legacyPlayerId);
+  if (existingLink && existingLink.authUserId !== account.authUserId) throw new Error("This guest profile is already linked to a different account.");
+  const legacyProfile = legacyPlayerId === targetPlayerId ? undefined : await readProfile(legacyPlayerId);
+  let targetProfile = await readProfile(targetPlayerId);
+  if (!targetProfile) {
+    targetProfile = await writeProfileForPlayer(targetPlayerId, legacyProfile ? {
+      displayName: legacyProfile.displayName,
+      avatarColor: legacyProfile.avatarColor,
+      accentColor: legacyProfile.accentColor,
+      accessory: legacyProfile.accessory,
+      avatarImage: legacyProfile.avatarImage ?? null,
+      bio: legacyProfile.bio ?? null,
+      sharePresence: legacyProfile.sharePresence,
+      shareActivity: legacyProfile.shareActivity,
+    } : {});
+  }
+  if (legacyProfile) {
+    if (!(await readActivities(targetPlayerId)).length) {
+      const legacyActivities = await readActivities(legacyPlayerId);
+      for (const activity of [...legacyActivities].reverse()) {
+        await writeActivityForPlayer(targetPlayerId, activity).catch(() => undefined);
+      }
+    }
+    const relations = await readBlockRelations(legacyPlayerId);
+    for (const blockedId of relations.blocked) {
+      if (blockedId !== targetPlayerId) await writeBlockForPlayers(targetPlayerId, blockedId, true).catch(() => undefined);
+    }
+    for (const blockerId of relations.blockedBy) {
+      if (blockerId !== targetPlayerId) await writeBlockForPlayers(blockerId, targetPlayerId, true).catch(() => undefined);
+    }
+    await writeProfileForPlayer(legacyPlayerId, { sharePresence: false, shareActivity: false });
+    targetProfile = await readProfile(targetPlayerId) ?? targetProfile;
+  }
+  if (legacyPlayerId !== targetPlayerId) await writeAccountLink(legacyPlayerId, account.authUserId, targetPlayerId);
+  return { account, profile: targetProfile, migratedGuest: Boolean(legacyProfile) };
+}
+
 export async function readActivities(playerId: string): Promise<MultiplayerCaptureActivity[]> {
   if (localStoreFile()) return normalizeActivities((await readLocalStore()).activity[playerId]);
   if (useSupabase()) {
@@ -512,9 +662,9 @@ export async function readBlockRelations(playerId: string): Promise<{ blocked: s
   return { blocked: uniqueIds(parseJson<unknown>(blocked)), blockedBy: uniqueIds(parseJson<unknown>(blockedBy)) };
 }
 
-export async function writeBlock(secret: string, targetPlayerId: string, blocked: boolean): Promise<void> {
-  const playerId = playerIdFromSecret(secret);
-  if (!validPlayerId(targetPlayerId) || targetPlayerId === playerId) throw new Error("A valid target player is required.");
+export async function writeBlockForPlayers(blockerPlayerId: string, targetPlayerId: string, blocked: boolean): Promise<void> {
+  const playerId = blockerPlayerId;
+  if (!validPlayerId(playerId) || !validPlayerId(targetPlayerId) || targetPlayerId === playerId) throw new Error("A valid target player is required.");
   if (localStoreFile()) {
     await enqueueLocalWrite(async () => {
       const store = await readLocalStore();
@@ -562,8 +712,11 @@ export async function writeBlock(secret: string, targetPlayerId: string, blocked
   ]);
 }
 
-export async function readBlockedPlayers(secret: string): Promise<Array<{ playerId: string; displayName?: string; avatarColor?: string; accentColor?: string; accessory?: MultiplayerProfile["accessory"]; avatarImage?: string; bio?: string }>> {
-  const playerId = playerIdFromSecret(secret);
+export async function writeBlock(secret: string, targetPlayerId: string, blocked: boolean): Promise<void> {
+  return writeBlockForPlayers(playerIdFromSecret(secret), targetPlayerId, blocked);
+}
+
+export async function readBlockedPlayersForPlayer(playerId: string): Promise<Array<{ playerId: string; displayName?: string; avatarColor?: string; accentColor?: string; accessory?: MultiplayerProfile["accessory"]; avatarImage?: string; bio?: string }>> {
   const { blocked } = await readBlockRelations(playerId);
   const players = [];
   for (const targetPlayerId of blocked.slice(0, 30)) {
@@ -571,6 +724,10 @@ export async function readBlockedPlayers(secret: string): Promise<Array<{ player
     players.push(profile ? { playerId: targetPlayerId, displayName: profile.displayName, avatarColor: profile.avatarColor, accentColor: profile.accentColor, accessory: profile.accessory, avatarImage: profile.avatarImage, bio: profile.bio } : { playerId: targetPlayerId });
   }
   return players;
+}
+
+export async function readBlockedPlayers(secret: string): Promise<Array<{ playerId: string; displayName?: string; avatarColor?: string; accentColor?: string; accessory?: MultiplayerProfile["accessory"]; avatarImage?: string; bio?: string }>> {
+  return readBlockedPlayersForPlayer(playerIdFromSecret(secret));
 }
 
 function distanceSqKm(latitude: number, longitude: number, presence: MultiplayerPresence): number {

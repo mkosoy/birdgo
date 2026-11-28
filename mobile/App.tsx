@@ -13,6 +13,7 @@ import type { SeenSpecies } from "./src/types";
 import { OnboardingModal } from "./src/components/OnboardingModal";
 import { CloudSyncAutoBackup } from "./src/components/CloudSyncAutoBackup";
 import { notifyCollectionChanged } from "./src/utils/collectionEvents";
+import { initializeMultiplayerAccount } from "./src/utils/accountAuth";
 
 type Tabs = { Map: undefined; Capture: { hint?: SeenSpecies } | undefined; "Bird-dex": undefined };
 const Tab = createBottomTabNavigator<Tabs>();
@@ -27,6 +28,10 @@ function AppTabs() {
   const insets = useSafeAreaInsets();
   const navigationRef = useNavigationContainerRef<Tabs>();
   const [showOnboarding, setShowOnboarding] = useState(false);
+
+  useEffect(() => {
+    void initializeMultiplayerAccount().catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     let active = true;

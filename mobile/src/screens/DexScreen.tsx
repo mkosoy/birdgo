@@ -384,7 +384,7 @@ export function DexScreen() {
             <Text style={styles.modalTitle}>Customize trainer</Text>
             <View style={styles.customizerPreview}><TrainerAvatar profile={trainerDraft} size={82} /><Text style={styles.previewName}>{trainerDraft.name}</Text></View>
             <Text style={styles.choiceLabel}>Name</Text>
-            <Text style={styles.inputHint}>Blank names save as Trainer.</Text>
+            <Text style={styles.inputHint}>Your generated birder name is used if this is blank.</Text>
             <TextInput value={trainerDraft.name} onChangeText={(name) => setTrainerDraft((current) => ({ ...current, name }))} maxLength={24} style={styles.nameInput} placeholder="Trainer name" />
             <Text style={styles.choiceLabel}>Outfit</Text>
             <View style={styles.choiceRow}>{AVATAR_COLORS.map((color) => <Pressable key={color} accessibilityLabel={`Outfit color ${color}`} style={[styles.colorChoice, { backgroundColor: color }, trainerDraft.avatarColor === color && styles.choiceSelected]} onPress={() => setTrainerDraft((current) => ({ ...current, avatarColor: color }))} />)}</View>
