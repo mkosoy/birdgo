@@ -698,6 +698,10 @@ app.put("/api/multiplayer/block", async (request, response) => {
   }
 });
 
+async function ensureMultiplayerAccountProfile(playerId: string): Promise<void> {
+  if (!(await readProfile(playerId))) await writeProfileForPlayer(playerId, {});
+}
+
 function requireMultiplayerAccount(identity: MultiplayerIdentity, response: Response): boolean {
   if (identity.authUser) return false;
   response.status(403).json({ error: "Sign in is required for invites and rewards.", status: 403 });
@@ -710,6 +714,7 @@ app.post("/api/multiplayer/invites", async (request, response) => {
   try { identity = await resolveMultiplayerIdentity(request); } catch (error) { sendMultiplayerIdentityError(response, error); return; }
   if (requireMultiplayerAccount(identity, response) || multiplayerStorageUnavailable(response)) return;
   try {
+    await ensureMultiplayerAccountProfile(identity.playerId);
     const social = await readMultiplayerSocial(identity.playerId);
     const invite = social.pendingInvite ?? await createMultiplayerInvite(identity.playerId);
     response.json({ invite });
@@ -723,6 +728,7 @@ app.post("/api/multiplayer/invites/redeem", async (request, response) => {
   let identity: MultiplayerIdentity;
   try { identity = await resolveMultiplayerIdentity(request); } catch (error) { sendMultiplayerIdentityError(response, error); return; }
   if (requireMultiplayerAccount(identity, response) || multiplayerStorageUnavailable(response)) return;
+  await ensureMultiplayerAccountProfile(identity.playerId);
   const code = typeof (request.body as { code?: unknown } | undefined)?.code === "string" ? (request.body as { code: string }).code : "";
   try {
     const invite = await redeemMultiplayerInvite(code, identity.playerId);
@@ -740,6 +746,7 @@ app.post("/api/multiplayer/invites/activate", async (request, response) => {
   try { identity = await resolveMultiplayerIdentity(request); } catch (error) { sendMultiplayerIdentityError(response, error); return; }
   if (requireMultiplayerAccount(identity, response) || multiplayerStorageUnavailable(response)) return;
   try {
+    await ensureMultiplayerAccountProfile(identity.playerId);
     await activateInviteReward(identity.playerId);
     response.json({ ok: true });
   } catch (error) {
@@ -752,7 +759,7 @@ app.get("/api/multiplayer/social", async (request, response) => {
   let identity: MultiplayerIdentity;
   try { identity = await resolveMultiplayerIdentity(request); } catch (error) { sendMultiplayerIdentityError(response, error); return; }
   if (requireMultiplayerAccount(identity, response) || multiplayerStorageUnavailable(response)) return;
-  try { response.json(await readMultiplayerSocial(identity.playerId)); }
+  try { await ensureMultiplayerAccountProfile(identity.playerId); response.json(await readMultiplayerSocial(identity.playerId)); }
   catch (error) { response.status(502).json({ error: error instanceof Error ? error.message : "Unable to load social state.", status: 502 }); }
 });
 

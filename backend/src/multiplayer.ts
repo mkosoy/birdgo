@@ -482,6 +482,7 @@ export async function redeemMultiplayerInvite(codeInput: string, inviteePlayerId
       if (!invite || invite.status !== "pending" || Date.parse(invite.expiresAt) < Date.now()) throw new Error("Invalid or unavailable invite.");
       if (invite.inviterPlayerId === inviteePlayerId) throw new Error("You cannot redeem your own invite.");
       if (Object.values(store.invites).some((entry) => entry.redeemedByPlayerId === inviteePlayerId)) throw new Error("This account has already redeemed an invite.");
+      if ((store.blocks[inviteePlayerId] ?? []).includes(invite.inviterPlayerId) || (store.blocks[invite.inviterPlayerId] ?? []).includes(inviteePlayerId)) throw new Error("Invalid or unavailable invite.");
       const redeemed = { ...invite, status: "redeemed" as const, redeemedByPlayerId: inviteePlayerId, redeemedAt: new Date().toISOString() };
       store.invites[code] = redeemed;
       store.friendships[invite.inviterPlayerId] = [...new Set([...(store.friendships[invite.inviterPlayerId] ?? []), inviteePlayerId])];
@@ -493,6 +494,12 @@ export async function redeemMultiplayerInvite(codeInput: string, inviteePlayerId
   const { data: existingInvitee, error: existingError } = await supabase().from("birdgo_invites").select("code").eq("redeemed_by_player_id", inviteePlayerId).limit(1);
   supabaseError(existingError);
   if (existingInvitee?.length) throw new Error("This account has already redeemed an invite.");
+  const { data: candidate, error: candidateError } = await supabase().from("birdgo_invites").select("*").eq("code", code).eq("status", "pending").gt("expires_at", new Date().toISOString()).maybeSingle();
+  supabaseError(candidateError);
+  if (!candidate || String(candidate.inviter_player_id) === inviteePlayerId) throw new Error("Invalid or unavailable invite.");
+  const inviterPlayerId = String(candidate.inviter_player_id);
+  const relations = await readBlockRelations(inviteePlayerId);
+  if (relations.blocked.includes(inviterPlayerId) || relations.blockedBy.includes(inviterPlayerId)) throw new Error("Invalid or unavailable invite.");
   const { data, error } = await supabase().from("birdgo_invites")
     .update({ status: "redeemed", redeemed_by_player_id: inviteePlayerId, redeemed_at: new Date().toISOString() })
     .eq("code", code).eq("status", "pending").gt("expires_at", new Date().toISOString()).neq("inviter_player_id", inviteePlayerId).select("*").maybeSingle();
@@ -550,6 +557,9 @@ export async function readMultiplayerSocial(playerId: string): Promise<Multiplay
     rewards = (rewardsResult.data ?? []).map((row) => String(row.reward_key));
     pendingInvite = invitesResult.data?.[0] ? inviteFromRow(invitesResult.data[0] as Record<string, unknown>) : undefined;
   }
+  const relations = await readBlockRelations(playerId).catch(() => ({ blocked: [], blockedBy: [] }));
+  const hidden = new Set([...relations.blocked, ...relations.blockedBy]);
+  friendIds = friendIds.filter((friendId) => !hidden.has(friendId));
   const friends = [];
   for (const friendId of friendIds.slice(0, 50)) {
     const profile = await readProfile(friendId).catch(() => undefined);
@@ -858,6 +868,8 @@ export async function writeBlockForPlayers(blockerPlayerId: string, targetPlayer
       if (blocked) {
         outgoing.add(targetPlayerId);
         incoming.add(playerId);
+        store.friendships[playerId] = (store.friendships[playerId] ?? []).filter((friendId) => friendId !== targetPlayerId);
+        store.friendships[targetPlayerId] = (store.friendships[targetPlayerId] ?? []).filter((friendId) => friendId !== playerId);
       } else {
         outgoing.delete(targetPlayerId);
         incoming.delete(playerId);
@@ -872,6 +884,8 @@ export async function writeBlockForPlayers(blockerPlayerId: string, targetPlayer
     if (blocked) {
       const { error } = await supabase().from("birdgo_blocks").upsert({ blocker_id: playerId, blocked_id: targetPlayerId }, { onConflict: "blocker_id,blocked_id" });
       supabaseError(error);
+      const { error: friendError } = await supabase().from("birdgo_friendships").delete().or(`and(player_id.eq.${playerId},friend_player_id.eq.${targetPlayerId}),and(player_id.eq.${targetPlayerId},friend_player_id.eq.${playerId})`);
+      supabaseError(friendError);
     } else {
       const { error } = await supabase().from("birdgo_blocks").delete().eq("blocker_id", playerId).eq("blocked_id", targetPlayerId);
       supabaseError(error);
