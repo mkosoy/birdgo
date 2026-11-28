@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { readFile, writeFile } from "node:fs/promises";
 
@@ -38,6 +38,7 @@ export interface NearbyPlayer {
   presence: MultiplayerPresence;
   recentCapture?: MultiplayerCaptureActivity;
   recentCaptures?: MultiplayerCaptureActivity[];
+  isFriend?: boolean;
 }
 
 export interface MultiplayerAccount {
@@ -55,6 +56,26 @@ interface MultiplayerLocalStore {
   blockedBy: Record<string, string[]>;
   accounts: Record<string, MultiplayerAccount>;
   accountLinks: Record<string, { authUserId: string; playerId: string; createdAt: string }>;
+  invites: Record<string, MultiplayerInvite>;
+  friendships: Record<string, string[]>;
+  rewards: Record<string, string[]>;
+}
+
+export interface MultiplayerInvite {
+  code: string;
+  inviterPlayerId: string;
+  status: "pending" | "redeemed" | "rewarded" | "expired";
+  redeemedByPlayerId?: string;
+  createdAt: string;
+  expiresAt: string;
+  redeemedAt?: string;
+  rewardedAt?: string;
+}
+
+export interface MultiplayerSocialState {
+  friends: Array<{ playerId: string; displayName?: string; avatarColor?: string; accentColor?: string; accessory?: string; avatarImage?: string; bio?: string; recentCapture?: MultiplayerCaptureActivity; recentCaptures?: MultiplayerCaptureActivity[] }>;
+  rewards: string[];
+  pendingInvite?: MultiplayerInvite;
 }
 
 export interface MultiplayerProfileInput {
@@ -138,12 +159,12 @@ async function upstashCommand<T>(command: unknown[]): Promise<T> {
 
 async function readLocalStore(): Promise<MultiplayerLocalStore> {
   const file = localStoreFile();
-  if (!file) return { profiles: {}, presence: {}, activity: {}, blocks: {}, blockedBy: {}, accounts: {}, accountLinks: {} };
+  if (!file) return { profiles: {}, presence: {}, activity: {}, blocks: {}, blockedBy: {}, accounts: {}, accountLinks: {}, invites: {}, friendships: {}, rewards: {} };
   try {
     const parsed = JSON.parse(await readFile(file, "utf8")) as Partial<MultiplayerLocalStore>;
-    return { profiles: parsed.profiles ?? {}, presence: parsed.presence ?? {}, activity: parsed.activity ?? {}, blocks: parsed.blocks ?? {}, blockedBy: parsed.blockedBy ?? {}, accounts: parsed.accounts ?? {}, accountLinks: parsed.accountLinks ?? {} };
+    return { profiles: parsed.profiles ?? {}, presence: parsed.presence ?? {}, activity: parsed.activity ?? {}, blocks: parsed.blocks ?? {}, blockedBy: parsed.blockedBy ?? {}, accounts: parsed.accounts ?? {}, accountLinks: parsed.accountLinks ?? {}, invites: parsed.invites ?? {}, friendships: parsed.friendships ?? {}, rewards: parsed.rewards ?? {} };
   } catch {
-    return { profiles: {}, presence: {}, activity: {}, blocks: {}, blockedBy: {}, accounts: {}, accountLinks: {} };
+    return { profiles: {}, presence: {}, activity: {}, blocks: {}, blockedBy: {}, accounts: {}, accountLinks: {}, invites: {}, friendships: {}, rewards: {} };
   }
 }
 
@@ -373,6 +394,149 @@ async function deleteActivity(playerId: string): Promise<void> {
   await upstashCommand(["DEL", activityKey(playerId)]);
 }
 
+
+function inviteFromRow(row: Record<string, unknown>): MultiplayerInvite {
+  return {
+    code: String(row.code),
+    inviterPlayerId: String(row.inviter_player_id),
+    status: String(row.status) as MultiplayerInvite["status"],
+    redeemedByPlayerId: typeof row.redeemed_by_player_id === "string" ? row.redeemed_by_player_id : undefined,
+    createdAt: String(row.created_at),
+    expiresAt: String(row.expires_at),
+    redeemedAt: typeof row.redeemed_at === "string" ? row.redeemed_at : undefined,
+    rewardedAt: typeof row.rewarded_at === "string" ? row.rewarded_at : undefined,
+  };
+}
+
+function requireInviteStorage(): void {
+  if (!localStoreFile() && !useSupabase()) throw new Error("Invites require durable multiplayer storage.");
+}
+
+export async function createMultiplayerInvite(inviterPlayerId: string): Promise<MultiplayerInvite> {
+  requireInviteStorage();
+  const now = new Date();
+  const invite: MultiplayerInvite = {
+    code: randomBytes(9).toString("base64url"),
+    inviterPlayerId,
+    status: "pending",
+    createdAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+  };
+  if (localStoreFile()) {
+    await enqueueLocalWrite(async () => {
+      const store = await readLocalStore();
+      store.invites[invite.code] = invite;
+      await writeLocalStore(store);
+    });
+    return invite;
+  }
+  const { error } = await supabase().from("birdgo_invites").insert({
+    code: invite.code,
+    inviter_player_id: inviterPlayerId,
+    status: invite.status,
+    created_at: invite.createdAt,
+    expires_at: invite.expiresAt,
+  });
+  supabaseError(error);
+  return invite;
+}
+
+
+
+export async function redeemMultiplayerInvite(codeInput: string, inviteePlayerId: string): Promise<MultiplayerInvite> {
+  requireInviteStorage();
+  const code = cleanText(codeInput, 32);
+  if (!code) throw new Error("A valid invite code is required.");
+  if (localStoreFile()) {
+    return enqueueLocalWrite(async () => {
+      const store = await readLocalStore();
+      const invite = store.invites[code];
+      if (!invite || invite.status !== "pending" || Date.parse(invite.expiresAt) < Date.now()) throw new Error("Invalid or unavailable invite.");
+      if (invite.inviterPlayerId === inviteePlayerId) throw new Error("You cannot redeem your own invite.");
+      if (Object.values(store.invites).some((entry) => entry.redeemedByPlayerId === inviteePlayerId)) throw new Error("This account has already redeemed an invite.");
+      if ((store.blocks[inviteePlayerId] ?? []).includes(invite.inviterPlayerId) || (store.blocks[invite.inviterPlayerId] ?? []).includes(inviteePlayerId)) throw new Error("Invalid or unavailable invite.");
+      const redeemed = { ...invite, status: "redeemed" as const, redeemedByPlayerId: inviteePlayerId, redeemedAt: new Date().toISOString() };
+      store.invites[code] = redeemed;
+      store.friendships[invite.inviterPlayerId] = [...new Set([...(store.friendships[invite.inviterPlayerId] ?? []), inviteePlayerId])];
+      store.friendships[inviteePlayerId] = [...new Set([...(store.friendships[inviteePlayerId] ?? []), invite.inviterPlayerId])];
+      await writeLocalStore(store);
+      return redeemed;
+    });
+  }
+  const { data: existingInvitee, error: existingError } = await supabase().from("birdgo_invites").select("code").eq("redeemed_by_player_id", inviteePlayerId).limit(1);
+  supabaseError(existingError);
+  if (existingInvitee?.length) throw new Error("This account has already redeemed an invite.");
+  const { data, error } = await supabase().rpc("birdgo_redeem_invite", {
+    in_code: code,
+    in_invitee_player_id: inviteePlayerId,
+  });
+  supabaseError(error);
+  if (!data) throw new Error("Invalid or unavailable invite.");
+  return inviteFromRow(data as Record<string, unknown>);
+}
+
+export async function activateInviteReward(playerId: string): Promise<void> {
+  if (!localStoreFile() && !useSupabase()) return;
+  if (localStoreFile()) {
+    await enqueueLocalWrite(async () => {
+      const store = await readLocalStore();
+      const invite = Object.values(store.invites).find((entry) => entry.redeemedByPlayerId === playerId && entry.status === "redeemed");
+      if (!invite) return;
+      invite.status = "rewarded";
+      invite.rewardedAt = new Date().toISOString();
+      store.rewards[playerId] = [...new Set([...(store.rewards[playerId] ?? []), "flocking-together"])]
+      store.rewards[invite.inviterPlayerId] = [...new Set([...(store.rewards[invite.inviterPlayerId] ?? []), "flocking-together"])]
+      await writeLocalStore(store);
+    });
+    return;
+  }
+  const { error } = await supabase().rpc("birdgo_activate_invite", { in_invitee_player_id: playerId });
+  supabaseError(error);
+}
+
+export async function readFriendIds(playerId: string): Promise<string[]> {
+  if (localStoreFile()) return uniqueIds((await readLocalStore()).friendships[playerId]);
+  if (useSupabase()) {
+    const { data, error } = await supabase().from("birdgo_friendships").select("friend_player_id").eq("player_id", playerId).limit(100);
+    supabaseError(error);
+    return uniqueIds((data ?? []).map((row) => row.friend_player_id));
+  }
+  return [];
+}
+
+export async function readMultiplayerSocial(playerId: string): Promise<MultiplayerSocialState> {
+  requireInviteStorage();
+  let friendIds: string[] = [];
+  let rewards: string[] = [];
+  let pendingInvite: MultiplayerInvite | undefined;
+  if (localStoreFile()) {
+    const store = await readLocalStore();
+    friendIds = store.friendships[playerId] ?? [];
+    rewards = store.rewards[playerId] ?? [];
+    pendingInvite = Object.values(store.invites).find((entry) => entry.inviterPlayerId === playerId && entry.status === "pending" && Date.parse(entry.expiresAt) > Date.now());
+  } else {
+    const [friendsResult, rewardsResult, invitesResult] = await Promise.all([
+      supabase().from("birdgo_friendships").select("friend_player_id").eq("player_id", playerId),
+      supabase().from("birdgo_rewards").select("reward_key").eq("player_id", playerId),
+      supabase().from("birdgo_invites").select("*").eq("inviter_player_id", playerId).eq("status", "pending").gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(1),
+    ]);
+    supabaseError(friendsResult.error); supabaseError(rewardsResult.error); supabaseError(invitesResult.error);
+    friendIds = (friendsResult.data ?? []).map((row) => String(row.friend_player_id));
+    rewards = (rewardsResult.data ?? []).map((row) => String(row.reward_key));
+    pendingInvite = invitesResult.data?.[0] ? inviteFromRow(invitesResult.data[0] as Record<string, unknown>) : undefined;
+  }
+  const relations = await readBlockRelations(playerId).catch(() => ({ blocked: [], blockedBy: [] }));
+  const hidden = new Set([...relations.blocked, ...relations.blockedBy]);
+  friendIds = friendIds.filter((friendId) => !hidden.has(friendId));
+  const friends = await Promise.all(friendIds.slice(0, 50).map(async (friendId) => {
+    const profile = await readProfile(friendId).catch(() => undefined);
+    const recentCaptures = profile?.shareActivity ? await readActivities(friendId).catch(() => []) : [];
+    const recentCapture = recentCaptures[0];
+    return { playerId: friendId, displayName: profile?.displayName, avatarColor: profile?.avatarColor, accentColor: profile?.accentColor, accessory: profile?.accessory, avatarImage: profile?.avatarImage, bio: profile?.bio, ...(recentCapture ? { recentCapture } : {}), ...(recentCaptures.length ? { recentCaptures } : {}) };
+  }));
+  return { friends, rewards, pendingInvite };
+}
+
 export async function writeAccountLink(legacyPlayerId: string, authUserId: string, playerId: string): Promise<void> {
   const link = { authUserId: authUserId.toLowerCase(), playerId, createdAt: new Date().toISOString() };
   if (localStoreFile()) {
@@ -577,6 +741,45 @@ export async function writeActivity(secret: string, input: { speciesCode?: unkno
   return writeActivityForPlayer(playerIdFromSecret(secret), input);
 }
 
+
+export async function deleteMultiplayerAccountData(authUserId: string, playerId: string): Promise<void> {
+  const normalizedAuthUserId = authUserId.toLowerCase();
+  if (localStoreFile()) {
+    await enqueueLocalWrite(async () => {
+      const store = await readLocalStore();
+      const linkedLegacyIds = Object.entries(store.accountLinks)
+        .filter(([, link]) => link.authUserId === normalizedAuthUserId || link.playerId === playerId)
+        .map(([legacyPlayerId]) => legacyPlayerId);
+      const deletedIds = new Set([playerId, ...linkedLegacyIds]);
+      for (const id of deletedIds) {
+        delete store.profiles[id];
+        delete store.presence[id];
+        delete store.activity[id];
+        delete store.blocks[id];
+        delete store.blockedBy[id];
+        delete store.friendships[id];
+        delete store.rewards[id];
+      }
+      for (const [id, targets] of Object.entries(store.blocks)) store.blocks[id] = targets.filter((target) => !deletedIds.has(target));
+      for (const [id, targets] of Object.entries(store.blockedBy)) store.blockedBy[id] = targets.filter((target) => !deletedIds.has(target));
+      for (const [id, friends] of Object.entries(store.friendships)) store.friendships[id] = friends.filter((friend) => !deletedIds.has(friend));
+      for (const [code, invite] of Object.entries(store.invites)) {
+        if (deletedIds.has(invite.inviterPlayerId) || (invite.redeemedByPlayerId && deletedIds.has(invite.redeemedByPlayerId))) delete store.invites[code];
+      }
+      for (const legacyPlayerId of linkedLegacyIds) delete store.accountLinks[legacyPlayerId];
+      delete store.accounts[normalizedAuthUserId];
+      await writeLocalStore(store);
+    });
+    return;
+  }
+  if (!useSupabase()) throw new Error("Account deletion requires durable multiplayer storage.");
+  const { error } = await supabase().rpc("birdgo_delete_account_data", {
+    in_auth_user_id: normalizedAuthUserId,
+    in_player_id: playerId,
+  });
+  supabaseError(error);
+}
+
 export async function migrateGuestProfile(secret: string, authUserId: string, email?: string): Promise<{ account: MultiplayerAccount; profile: MultiplayerProfile; migratedGuest: boolean }> {
   const account = await writeAccount(authUserId, email);
   const targetPlayerId = account.playerId;
@@ -584,6 +787,19 @@ export async function migrateGuestProfile(secret: string, authUserId: string, em
   const existingLink = await readAccountLink(legacyPlayerId);
   if (existingLink && existingLink.authUserId !== account.authUserId) throw new Error("This guest profile is already linked to a different account.");
   const legacyProfile = legacyPlayerId === targetPlayerId ? undefined : await readProfile(legacyPlayerId);
+  if (useSupabase()) {
+    const { error } = await supabase().rpc("birdgo_migrate_guest", {
+      in_legacy_player_id: legacyPlayerId,
+      in_auth_user_id: account.authUserId,
+      in_email: email ?? null,
+      in_player_id: targetPlayerId,
+    });
+    supabaseError(error);
+    const storedAccount = await readAccount(account.authUserId) ?? account;
+    const storedProfile = await readProfile(targetPlayerId);
+    if (!storedProfile) throw new Error("Unable to load migrated multiplayer profile.");
+    return { account: storedAccount, profile: storedProfile, migratedGuest: Boolean(legacyProfile) };
+  }
   let targetProfile = await readProfile(targetPlayerId);
   if (!targetProfile) {
     targetProfile = await writeProfileForPlayer(targetPlayerId, legacyProfile ? {
@@ -673,6 +889,8 @@ export async function writeBlockForPlayers(blockerPlayerId: string, targetPlayer
       if (blocked) {
         outgoing.add(targetPlayerId);
         incoming.add(playerId);
+        store.friendships[playerId] = (store.friendships[playerId] ?? []).filter((friendId) => friendId !== targetPlayerId);
+        store.friendships[targetPlayerId] = (store.friendships[targetPlayerId] ?? []).filter((friendId) => friendId !== playerId);
       } else {
         outgoing.delete(targetPlayerId);
         incoming.delete(playerId);
@@ -687,6 +905,8 @@ export async function writeBlockForPlayers(blockerPlayerId: string, targetPlayer
     if (blocked) {
       const { error } = await supabase().from("birdgo_blocks").upsert({ blocker_id: playerId, blocked_id: targetPlayerId }, { onConflict: "blocker_id,blocked_id" });
       supabaseError(error);
+      const { error: friendError } = await supabase().from("birdgo_friendships").delete().or(`and(player_id.eq.${playerId},friend_player_id.eq.${targetPlayerId}),and(player_id.eq.${targetPlayerId},friend_player_id.eq.${playerId})`);
+      supabaseError(friendError);
     } else {
       const { error } = await supabase().from("birdgo_blocks").delete().eq("blocker_id", playerId).eq("blocked_id", targetPlayerId);
       supabaseError(error);

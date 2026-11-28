@@ -45,6 +45,7 @@ export interface NearbyPlayer {
   presence: MultiplayerPresence;
   recentCapture?: MultiplayerCaptureActivity;
   recentCaptures?: MultiplayerCaptureActivity[];
+  isFriend?: boolean;
 }
 
 export type WeatherCondition = "clear" | "cloudy" | "rain" | "snow" | "fog" | "storm";

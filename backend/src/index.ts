@@ -18,8 +18,8 @@ import { readSyncRecord, syncKeyFromSecret, syncStorageConfigured, writeSyncReco
 import { fetchBirdweatherDetections } from "./birdweather.js";
 import { fetchHuntWeather } from "./weather.js";
 import { fetchChecklistNotes } from "./checklistNotes.js";
-import { multiplayerStorageConfigured, migrateGuestProfile, writeAccount, playerIdFromAuthUser, playerIdFromSecret, readAccountLink, readActivities, readBlockedPlayersForPlayer, readBlockRelations, readNearbyPlayers, readProfile, writeActivityForPlayer, writeBlockForPlayers, writePresenceForPlayer, writeProfileForPlayer, validAvatarImage } from "./multiplayer.js";
-import { authenticateMultiplayerUser, type MultiplayerAuthUser } from "./multiplayerAuth.js";
+import { multiplayerStorageConfigured, migrateGuestProfile, writeAccount, createMultiplayerInvite, redeemMultiplayerInvite, activateInviteReward, readMultiplayerSocial, readFriendIds, deleteMultiplayerAccountData, playerIdFromAuthUser, playerIdFromSecret, readAccountLink, readActivities, readBlockedPlayersForPlayer, readBlockRelations, readNearbyPlayers, readProfile, writeActivityForPlayer, writeBlockForPlayers, writePresenceForPlayer, writeProfileForPlayer, validAvatarImage } from "./multiplayer.js";
+import { authenticateMultiplayerUser, deleteMultiplayerAuthUser, type MultiplayerAuthUser } from "./multiplayerAuth.js";
 
 dotenv.config();
 export const app = express();
@@ -530,6 +530,29 @@ app.get("/api/multiplayer/account", async (request, response) => {
   }
 });
 
+app.delete("/api/multiplayer/account", async (request, response) => {
+  if (multiplayerRateLimited(request)) {
+    response.status(429).json({ error: "Too many multiplayer requests.", status: 429 });
+    return;
+  }
+  if (multiplayerStorageUnavailable(response)) return;
+  const authToken = request.header("x-birdgo-auth")?.trim();
+  const authUser = authToken ? await authenticateMultiplayerUser(authToken) : undefined;
+  if (!authUser) {
+    response.status(401).json({ error: "A valid account session is required.", status: 401 });
+    return;
+  }
+  try {
+    const account = await writeAccount(authUser.id, authUser.email);
+    await deleteMultiplayerAccountData(account.authUserId, account.playerId);
+    await deleteMultiplayerAuthUser(account.authUserId);
+    response.json({ ok: true });
+  } catch (error) {
+    console.error(error);
+    response.status(502).json({ error: error instanceof Error ? error.message : "Unable to delete multiplayer account.", status: 502 });
+  }
+});
+
 app.post("/api/multiplayer/auth/link", async (request, response) => {
   if (multiplayerRateLimited(request)) {
     response.status(429).json({ error: "Too many multiplayer requests.", status: 429 });
@@ -663,6 +686,7 @@ app.put("/api/multiplayer/activity", async (request, response) => {
   if (multiplayerStorageUnavailable(response)) return;
   try {
     const activity = await writeActivityForPlayer(identity.playerId, request.body ?? {});
+    if (activity && identity.authUser) await activateInviteReward(identity.playerId).catch(() => undefined);
     response.json({ activity });
   } catch (error) {
     const clientError = error instanceof Error && (error.message.includes("Profile is required") || error.message.includes("Valid species"));
@@ -695,6 +719,71 @@ app.put("/api/multiplayer/block", async (request, response) => {
     console.error(error);
     response.status(400).json({ error: "Unable to update blocked player.", status: 400 });
   }
+});
+
+async function ensureMultiplayerAccountProfile(playerId: string): Promise<void> {
+  if (!(await readProfile(playerId))) await writeProfileForPlayer(playerId, {});
+}
+
+function requireMultiplayerAccount(identity: MultiplayerIdentity, response: Response): boolean {
+  if (identity.authUser) return false;
+  response.status(403).json({ error: "Sign in is required for invites and rewards.", status: 403 });
+  return true;
+}
+
+app.post("/api/multiplayer/invites", async (request, response) => {
+  if (multiplayerRateLimited(request)) { response.status(429).json({ error: "Too many multiplayer requests.", status: 429 }); return; }
+  let identity: MultiplayerIdentity;
+  try { identity = await resolveMultiplayerIdentity(request); } catch (error) { sendMultiplayerIdentityError(response, error); return; }
+  if (requireMultiplayerAccount(identity, response) || multiplayerStorageUnavailable(response)) return;
+  try {
+    await ensureMultiplayerAccountProfile(identity.playerId);
+    const social = await readMultiplayerSocial(identity.playerId);
+    const invite = social.pendingInvite ?? await createMultiplayerInvite(identity.playerId);
+    response.json({ invite });
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : "Unable to create invite.", status: 502 });
+  }
+});
+
+app.post("/api/multiplayer/invites/redeem", async (request, response) => {
+  if (multiplayerRateLimited(request)) { response.status(429).json({ error: "Too many multiplayer requests.", status: 429 }); return; }
+  let identity: MultiplayerIdentity;
+  try { identity = await resolveMultiplayerIdentity(request); } catch (error) { sendMultiplayerIdentityError(response, error); return; }
+  if (requireMultiplayerAccount(identity, response) || multiplayerStorageUnavailable(response)) return;
+  await ensureMultiplayerAccountProfile(identity.playerId);
+  const code = typeof (request.body as { code?: unknown } | undefined)?.code === "string" ? (request.body as { code: string }).code : "";
+  try {
+    const invite = await redeemMultiplayerInvite(code, identity.playerId);
+    response.json({ invite, friends: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unable to redeem invite.";
+    const clientError = message.includes("invite") || message.includes("account") || message.includes("own");
+    response.status(clientError ? 400 : 502).json({ error: message, status: clientError ? 400 : 502 });
+  }
+});
+
+app.post("/api/multiplayer/invites/activate", async (request, response) => {
+  if (multiplayerRateLimited(request)) { response.status(429).json({ error: "Too many multiplayer requests.", status: 429 }); return; }
+  let identity: MultiplayerIdentity;
+  try { identity = await resolveMultiplayerIdentity(request); } catch (error) { sendMultiplayerIdentityError(response, error); return; }
+  if (requireMultiplayerAccount(identity, response) || multiplayerStorageUnavailable(response)) return;
+  try {
+    await ensureMultiplayerAccountProfile(identity.playerId);
+    await activateInviteReward(identity.playerId);
+    response.json({ ok: true });
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : "Unable to activate invite reward.", status: 502 });
+  }
+});
+
+app.get("/api/multiplayer/social", async (request, response) => {
+  if (multiplayerRateLimited(request)) { response.status(429).json({ error: "Too many multiplayer requests.", status: 429 }); return; }
+  let identity: MultiplayerIdentity;
+  try { identity = await resolveMultiplayerIdentity(request); } catch (error) { sendMultiplayerIdentityError(response, error); return; }
+  if (requireMultiplayerAccount(identity, response) || multiplayerStorageUnavailable(response)) return;
+  try { await ensureMultiplayerAccountProfile(identity.playerId); response.json(await readMultiplayerSocial(identity.playerId)); }
+  catch (error) { response.status(502).json({ error: error instanceof Error ? error.message : "Unable to load social state.", status: 502 }); }
 });
 
 app.get("/api/multiplayer/blocks", async (request, response) => {
@@ -742,7 +831,10 @@ app.get("/api/multiplayer/nearby", async (request, response) => {
     const requesterId = identity.playerId;
     const relations = await readBlockRelations(requesterId);
     const hidden = new Set([...relations.blocked, ...relations.blockedBy]);
-    const players = (await readNearbyPlayers(latitude, longitude, radiusKm)).filter((player) => player.profile.playerId !== requesterId && !hidden.has(player.profile.playerId));
+    const friendIds = new Set(await readFriendIds(requesterId).catch(() => []));
+    const players = (await readNearbyPlayers(latitude, longitude, radiusKm))
+      .filter((player) => player.profile.playerId !== requesterId && !hidden.has(player.profile.playerId))
+      .map((player) => ({ ...player, isFriend: friendIds.has(player.profile.playerId) }));
     response.json({ players });
   } catch (error) {
     console.error(error);

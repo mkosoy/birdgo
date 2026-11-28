@@ -5,9 +5,11 @@ import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import type { TrainerProfile } from "../types";
 import type { MultiplayerSettings } from "../store/multiplayer";
-import { fetchMultiplayerBlocks, fetchMultiplayerStatus, setMultiplayerBlock, type MultiplayerBlockedPlayer } from "../api";
-import { multiplayerSecret } from "../store/multiplayer";
+import { deleteMultiplayerAccount, fetchMultiplayerBlocks, fetchMultiplayerStatus, setMultiplayerBlock, type MultiplayerBlockedPlayer } from "../api";
+import { loadMultiplayerSettings, multiplayerSecret } from "../store/multiplayer";
+import { loadTrainerProfile } from "../store/trainer";
 import { accountSignInConfigured, initializeMultiplayerAccount, signInWithProvider, signOutMultiplayerAccount } from "../utils/accountAuth";
+import { FriendInvitePanel } from "./FriendInvitePanel";
 
 interface Props {
   profile: TrainerProfile;
@@ -50,13 +52,16 @@ function pickWebImage(): Promise<string | undefined> {
   });
 }
 
+
 export function MultiplayerProfileEditor({ profile, settings, onProfileChange, onSettingsChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   const [available, setAvailable] = useState<boolean>();
   const [blockedPlayers, setBlockedPlayers] = useState<MultiplayerBlockedPlayer[]>([]);
   const [account, setAccount] = useState<MultiplayerAccountSession>();
   const [accountBusy, setAccountBusy] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,6 +82,8 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       .catch(() => { if (!cancelled) setAvailable(false); });
     return () => { cancelled = true; };
   }, []);
+
+
 
   const preparePhoto = async (sourceUri: string) => {
     const dataUrl = await resizedAvatar(sourceUri, 192, 0.68) ?? await resizedAvatar(sourceUri, 128, 0.5);
@@ -124,13 +131,44 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     setError(undefined);
     try {
       const session = await signInWithProvider(provider);
-      if (session) setAccount(session);
+      if (session) {
+        setAccount(session);
+        onProfileChange(await loadTrainerProfile());
+        onSettingsChange(await loadMultiplayerSettings());
+      }
     } catch (signInError) {
       setError(signInError instanceof Error ? signInError.message : "Sign-in could not be completed.");
     } finally {
       setAccountBusy(false);
     }
   };
+
+  const deleteAccount = async () => {
+    if (!account) return;
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
+      setError(undefined);
+      setNotice(undefined);
+      return;
+    }
+    setAccountBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const secret = await multiplayerSecret();
+      await deleteMultiplayerAccount({ secret, accessToken: account.accessToken });
+      await signOutMultiplayerAccount();
+      setAccount(undefined);
+      setConfirmingDelete(false);
+      setNotice("Multiplayer account deleted. Your local bird collection stays on this device.");
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Could not delete account right now.");
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+
 
   const signOut = async () => {
     setAccountBusy(true);
@@ -156,7 +194,11 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       <Text style={styles.accountTitle}>Account</Text>
       {account ? <>
         <Text style={styles.accountCopy}>Signed in{account.email ? ` as ${account.email}` : ""}. Your birder profile is saved to this account.</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Sign out of BirdGo account" disabled={accountBusy} onPress={() => void signOut()}><Text style={styles.signOutText}>{accountBusy ? "Working…" : "Sign out"}</Text></Pressable>
+        {confirmingDelete ? <Text style={styles.deleteWarning}>Tap again to permanently delete your multiplayer account, profile, friends, invites, and shared activity.</Text> : null}
+        <View style={styles.accountActions}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Sign out of BirdGo account" disabled={accountBusy} onPress={() => void signOut()}><Text style={styles.signOutText}>{accountBusy ? "Working…" : "Sign out"}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={confirmingDelete ? "Confirm permanent multiplayer account deletion" : "Delete multiplayer account"} disabled={accountBusy} onPress={() => void deleteAccount()}><Text style={styles.deleteText}>{confirmingDelete ? "Confirm delete" : "Delete account"}</Text></Pressable>
+        </View>
       </> : <>
         <Text style={styles.accountCopy}>Playing as a guest. Sign in to save this profile across devices and keep it if BirdGo is reinstalled.</Text>
         {accountSignInConfigured() ? <View style={styles.authButtons}>
@@ -165,6 +207,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
         </View> : <Text style={styles.accountUnavailable}>Account sign-in is not configured in this build yet.</Text>}
       </>}
     </View>
+    {account ? <FriendInvitePanel account={account} /> : null}
     <View style={styles.photoRow}>
       {Platform.OS === "web" ? createElement("input", {
         type: "file",
@@ -207,6 +250,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       placeholderTextColor="#789086"
       style={styles.bioInput}
     />
+    {notice ? <Text style={styles.notice}>{notice}</Text> : null}
     {error ? <Text style={styles.error}>{error}</Text> : null}
     {available === false ? <Text style={styles.error}>Multiplayer server is unavailable right now; edits will be kept locally.</Text> : null}
     <View style={styles.toggleRow}>
@@ -238,6 +282,8 @@ const styles = StyleSheet.create({
   removeText: { color: "#9a3d3d", fontWeight: "800" },
   bioInput: { minHeight: 68, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, backgroundColor: "#ffffff", color: "#173c2b", fontSize: 13, textAlignVertical: "top" },
   error: { color: "#9a3d3d", fontSize: 12, fontWeight: "700" },
+  notice: { color: "#2f7d5b", fontSize: 12, fontWeight: "800" },
+  inviteInput: { minHeight: 42, borderRadius: 10, paddingHorizontal: 11, backgroundColor: "#edf6ef", color: "#173c2b", fontSize: 13 },
   accountCard: { borderRadius: 12, padding: 11, backgroundColor: "#ffffff", gap: 7 },
   accountTitle: { color: "#173c2b", fontWeight: "900", fontSize: 13 },
   accountCopy: { color: "#52665a", fontSize: 12, lineHeight: 17 },
@@ -246,7 +292,10 @@ const styles = StyleSheet.create({
   authButton: { minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#2f7d5b" },
   authButtonSecondary: { minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#173c2b" },
   authButtonText: { color: "#fff", fontWeight: "900" },
-  signOutText: { color: "#9a3d3d", fontWeight: "900" },
+  accountActions: { flexDirection: "row", gap: 14, alignItems: "center" },
+  signOutText: { color: "#52665a", fontWeight: "900" },
+  deleteText: { color: "#9a3d3d", fontWeight: "900" },
+  deleteWarning: { color: "#9a3d3d", fontSize: 12, lineHeight: 16, fontWeight: "800" },
   toggleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   toggleCopy: { flex: 1 },
   toggleTitle: { color: "#173c2b", fontWeight: "900", fontSize: 13 },
@@ -255,4 +304,8 @@ const styles = StyleSheet.create({
   blockedRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   blockedName: { flex: 1, color: "#40584a", fontSize: 12, fontWeight: "700" },
   unblockText: { color: "#2f7d5b", fontSize: 12, fontWeight: "900" },
+  friendList: { gap: 6 },
+  friendRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  friendName: { flex: 1, color: "#173c2b", fontSize: 12, fontWeight: "900" },
+  friendActivity: { flex: 1.4, color: "#52665a", fontSize: 11, textAlign: "right" },
 });

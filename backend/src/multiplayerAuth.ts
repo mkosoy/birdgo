@@ -31,3 +31,10 @@ export async function authenticateMultiplayerUser(token: string): Promise<Multip
   const user = { id: data.user.id, email: typeof data.user.email === "string" ? data.user.email : undefined };
   return user;
 }
+
+export async function deleteMultiplayerAuthUser(authUserId: string): Promise<void> {
+  if (process.env.MULTIPLAYER_LOCAL_FILE && process.env.MULTIPLAYER_AUTH_TEST_MODE === "true") return;
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) throw new Error("Account authentication is not configured.");
+  const { error } = await authClientInstance().auth.admin.deleteUser(authUserId);
+  if (error) throw new Error(error.message ?? "Unable to delete account authentication.");
+}

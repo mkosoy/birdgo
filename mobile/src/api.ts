@@ -29,7 +29,12 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     ...options,
     headers: { "Content-Type": "application/json", ...options?.headers },
   });
-  const body = (await response.json()) as T & { error?: string };
+  let body: T & { error?: string };
+  try {
+    body = (await response.json()) as T & { error?: string };
+  } catch {
+    throw new Error("BirdGo multiplayer server is unavailable right now. Try again shortly.");
+  }
   if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`);
   return body;
 }
@@ -98,7 +103,7 @@ export interface MultiplayerCredentials {
   accessToken?: string;
 }
 
-function multiplayerRequest<T>(path: string, credentials: MultiplayerCredentials, body?: unknown, method?: "POST"): Promise<T> {
+function multiplayerRequest<T>(path: string, credentials: MultiplayerCredentials, body?: unknown, method?: "POST" | "DELETE"): Promise<T> {
   return request<T>(path, {
     method: method ?? (body === undefined ? "GET" : "PUT"),
     headers: {
@@ -140,6 +145,8 @@ export interface MultiplayerBlockedPlayer {
   accessory?: string;
   avatarImage?: string;
   bio?: string;
+  recentCapture?: MultiplayerCaptureActivity;
+  recentCaptures?: MultiplayerCaptureActivity[];
 }
 
 export function setMultiplayerBlock(credentials: MultiplayerCredentials, targetPlayerId: string, blocked: boolean): Promise<{ ok: boolean }> {
@@ -158,8 +165,43 @@ export function fetchMultiplayerAccount(credentials: MultiplayerCredentials): Pr
   return multiplayerRequest("/api/multiplayer/account", credentials);
 }
 
+export function deleteMultiplayerAccount(credentials: MultiplayerCredentials): Promise<{ ok: boolean }> {
+  return multiplayerRequest("/api/multiplayer/account", credentials, undefined, "DELETE");
+}
+
 export function linkMultiplayerAccount(credentials: MultiplayerCredentials): Promise<{ authenticated: boolean; migratedGuest: boolean; account: { playerId: string }; profile: MultiplayerProfile }> {
   return multiplayerRequest("/api/multiplayer/auth/link", credentials, {}, "POST");
+}
+
+export interface MultiplayerInvite {
+  code: string;
+  inviterPlayerId: string;
+  status: "pending" | "redeemed" | "rewarded" | "expired";
+  redeemedByPlayerId?: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface MultiplayerSocialState {
+  friends: MultiplayerBlockedPlayer[];
+  rewards: string[];
+  pendingInvite?: MultiplayerInvite;
+}
+
+export function createMultiplayerInvite(credentials: MultiplayerCredentials): Promise<{ invite: MultiplayerInvite }> {
+  return multiplayerRequest("/api/multiplayer/invites", credentials, {}, "POST");
+}
+
+export function redeemMultiplayerInvite(credentials: MultiplayerCredentials, code: string): Promise<{ invite: MultiplayerInvite }> {
+  return multiplayerRequest("/api/multiplayer/invites/redeem", credentials, { code }, "POST");
+}
+
+export function activateMultiplayerInvite(credentials: MultiplayerCredentials): Promise<{ ok: boolean }> {
+  return multiplayerRequest("/api/multiplayer/invites/activate", credentials, {}, "POST");
+}
+
+export function fetchMultiplayerSocial(credentials: MultiplayerCredentials): Promise<MultiplayerSocialState> {
+  return multiplayerRequest("/api/multiplayer/social", credentials);
 }
 
 export function fetchChecklistNotes(subId: string, speciesCode: string): Promise<ChecklistNotes> {

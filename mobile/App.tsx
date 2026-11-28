@@ -13,7 +13,8 @@ import type { SeenSpecies } from "./src/types";
 import { OnboardingModal } from "./src/components/OnboardingModal";
 import { CloudSyncAutoBackup } from "./src/components/CloudSyncAutoBackup";
 import { notifyCollectionChanged } from "./src/utils/collectionEvents";
-import { initializeMultiplayerAccount } from "./src/utils/accountAuth";
+import { activateMultiplayerInviteReward, initializeMultiplayerAccount } from "./src/utils/accountAuth";
+import { savePendingInviteCode } from "./src/store/multiplayer";
 
 type Tabs = { Map: undefined; Capture: { hint?: SeenSpecies } | undefined; "Bird-dex": undefined };
 const Tab = createBottomTabNavigator<Tabs>();
@@ -30,6 +31,10 @@ function AppTabs() {
   const [showOnboarding, setShowOnboarding] = useState(false);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const invite = new URLSearchParams(window.location.search).get("invite");
+      if (invite) void savePendingInviteCode(invite).catch(() => undefined);
+    }
     void initializeMultiplayerAccount().catch(() => undefined);
   }, []);
 
@@ -76,7 +81,7 @@ function AppTabs() {
             if (navigationRef.getCurrentRoute()?.name !== "Capture") setCaptureHint(undefined);
           } }}
         >
-          {() => <CaptureScreen hint={captureHint} onHintConsumed={() => setCaptureHint(undefined)} onCaptureSaved={(capture) => setTargetCapture({ ...capture, timestamp: Date.now() })} />}
+          {() => <CaptureScreen hint={captureHint} onHintConsumed={() => setCaptureHint(undefined)} onCaptureSaved={(capture) => { setTargetCapture({ ...capture, timestamp: Date.now() }); void activateMultiplayerInviteReward().catch(() => undefined); }} />}
         </Tab.Screen>
         <Tab.Screen name="Bird-dex" component={DexScreen} />
       </Tab.Navigator>

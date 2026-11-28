@@ -3,6 +3,7 @@ import * as Crypto from "expo-crypto";
 
 const MULTIPLAYER_SECRET_KEY = "birdgo.multiplayer-secret-v1";
 const MULTIPLAYER_SETTINGS_KEY = "birdgo.multiplayer-settings-v1";
+const PENDING_INVITE_KEY = "birdgo.pending-invite-v1";
 
 export interface MultiplayerSettings {
   sharePresence: boolean;
@@ -28,6 +29,24 @@ export async function multiplayerSecret(): Promise<string> {
   const created = bytesToBase64Url(await Crypto.getRandomBytesAsync(32));
   await AsyncStorage.setItem(MULTIPLAYER_SECRET_KEY, created);
   return created;
+}
+
+export async function savePendingInviteCode(code: string): Promise<void> {
+  if (/^[A-Za-z0-9_-]{8,32}$/.test(code)) await AsyncStorage.setItem(PENDING_INVITE_KEY, code);
+}
+
+export async function loadPendingInviteCode(): Promise<string | undefined> {
+  const code = await AsyncStorage.getItem(PENDING_INVITE_KEY);
+  return code && /^[A-Za-z0-9_-]{8,32}$/.test(code) ? code : undefined;
+}
+
+export async function clearPendingInviteCode(): Promise<void> {
+  await AsyncStorage.removeItem(PENDING_INVITE_KEY);
+}
+
+export async function resetMultiplayerSecret(): Promise<string> {
+  await AsyncStorage.removeItem(MULTIPLAYER_SECRET_KEY);
+  return multiplayerSecret();
 }
 
 export async function loadMultiplayerSettings(): Promise<MultiplayerSettings> {
