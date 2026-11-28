@@ -190,6 +190,10 @@ export function redeemMultiplayerInvite(credentials: MultiplayerCredentials, cod
   return multiplayerRequest("/api/multiplayer/invites/redeem", credentials, { code }, "POST");
 }
 
+export function activateMultiplayerInvite(credentials: MultiplayerCredentials): Promise<{ ok: boolean }> {
+  return multiplayerRequest("/api/multiplayer/invites/activate", credentials, {}, "POST");
+}
+
 export function fetchMultiplayerSocial(credentials: MultiplayerCredentials): Promise<MultiplayerSocialState> {
   return multiplayerRequest("/api/multiplayer/social", credentials);
 }

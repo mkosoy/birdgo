@@ -1,7 +1,7 @@
 import { Platform } from "react-native";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
-import { linkMultiplayerAccount } from "../api";
+import { activateMultiplayerInvite, linkMultiplayerAccount } from "../api";
 import { multiplayerSecret } from "../store/multiplayer";
 import { clearMultiplayerAccountSession, loadMultiplayerAccountSession, saveMultiplayerAccountSession, type MultiplayerAccountSession } from "../store/accountAuth";
 import { supabaseAuthConfigured, supabaseClient } from "./supabaseClient";
@@ -110,6 +110,13 @@ export async function linkGuestMultiplayerProfile(accessToken?: string): Promise
   const existing = await loadMultiplayerAccountSession();
   if (existing) await saveMultiplayerAccountSession({ ...existing, playerId: result.account.playerId });
   return result.account.playerId;
+}
+
+export async function activateMultiplayerInviteReward(): Promise<void> {
+  const accessToken = await getMultiplayerAccessToken();
+  if (!accessToken) return;
+  const secret = await multiplayerSecret();
+  await activateMultiplayerInvite({ secret, accessToken });
 }
 
 export async function signOutMultiplayerAccount(): Promise<void> {

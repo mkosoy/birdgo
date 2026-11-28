@@ -505,8 +505,6 @@ export async function redeemMultiplayerInvite(codeInput: string, inviteePlayerId
 
 export async function activateInviteReward(playerId: string): Promise<void> {
   if (!localStoreFile() && !useSupabase()) return;
-  const activities = await readActivities(playerId).catch(() => []);
-  if (!activities.length) return;
   let inviter: string | undefined;
   if (localStoreFile()) {
     await enqueueLocalWrite(async () => {

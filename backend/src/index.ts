@@ -734,6 +734,19 @@ app.post("/api/multiplayer/invites/redeem", async (request, response) => {
   }
 });
 
+app.post("/api/multiplayer/invites/activate", async (request, response) => {
+  if (multiplayerRateLimited(request)) { response.status(429).json({ error: "Too many multiplayer requests.", status: 429 }); return; }
+  let identity: MultiplayerIdentity;
+  try { identity = await resolveMultiplayerIdentity(request); } catch (error) { sendMultiplayerIdentityError(response, error); return; }
+  if (requireMultiplayerAccount(identity, response) || multiplayerStorageUnavailable(response)) return;
+  try {
+    await activateInviteReward(identity.playerId);
+    response.json({ ok: true });
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : "Unable to activate invite reward.", status: 502 });
+  }
+});
+
 app.get("/api/multiplayer/social", async (request, response) => {
   if (multiplayerRateLimited(request)) { response.status(429).json({ error: "Too many multiplayer requests.", status: 429 }); return; }
   let identity: MultiplayerIdentity;
