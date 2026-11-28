@@ -29,7 +29,12 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     ...options,
     headers: { "Content-Type": "application/json", ...options?.headers },
   });
-  const body = (await response.json()) as T & { error?: string };
+  let body: T & { error?: string };
+  try {
+    body = (await response.json()) as T & { error?: string };
+  } catch {
+    throw new Error("BirdGo multiplayer server is unavailable right now. Try again shortly.");
+  }
   if (!response.ok) throw new Error(body.error ?? `Request failed (${response.status})`);
   return body;
 }

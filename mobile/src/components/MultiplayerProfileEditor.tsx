@@ -139,12 +139,14 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
   const inviteFriend = async () => {
     if (!account) { setError("Sign in before inviting friends."); return; }
     setAccountBusy(true);
+    setError(undefined);
+    setNotice(undefined);
     try {
       const secret = await multiplayerSecret();
       const result = await createMultiplayerInvite({ secret, accessToken: account.accessToken });
-      await Clipboard.setStringAsync(result.invite.code);
       setSocial((current) => ({ friends: current?.friends ?? [], rewards: current?.rewards ?? [], pendingInvite: result.invite }));
-      setNotice("Invite code copied. Your friend can redeem it after signing in.");
+      const copied = await Clipboard.setStringAsync(result.invite.code).then(() => true).catch(() => false);
+      setNotice(copied ? "Single-use invite copied. Your friend can redeem it after signing in." : "Single-use invite created. Copy the code shown below.");
     } catch (inviteError) { setError(inviteError instanceof Error ? inviteError.message : "Could not create invite."); }
     finally { setAccountBusy(false); }
   };
@@ -152,6 +154,8 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
   const redeemInvite = async () => {
     if (!account || !inviteCode.trim()) return;
     setAccountBusy(true);
+    setError(undefined);
+    setNotice(undefined);
     try {
       const secret = await multiplayerSecret();
       await redeemMultiplayerInvite({ secret, accessToken: account.accessToken }, inviteCode.trim());
@@ -198,6 +202,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     {account ? <View style={styles.accountCard}>
       <Text style={styles.accountTitle}>Friends & rewards</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="Copy friend invite code" disabled={accountBusy} onPress={() => void inviteFriend()}><Text style={styles.unblockText}>{social?.pendingInvite ? `Copy invite ${social.pendingInvite.code}` : "Invite a friend"}</Text></Pressable>
+      {social?.pendingInvite ? <Text style={styles.accountCopy}>Single-use code: {social.pendingInvite.code}</Text> : null}
       <TextInput value={inviteCode} onChangeText={setInviteCode} placeholder="Redeem invite code" placeholderTextColor="#789086" style={styles.inviteInput} autoCapitalize="none" />
       {inviteCode.trim() ? <Pressable accessibilityRole="button" accessibilityLabel="Redeem invite code" disabled={accountBusy} onPress={() => void redeemInvite()}><Text style={styles.unblockText}>Redeem invite</Text></Pressable> : null}
       {social?.friends.length ? <Text style={styles.accountCopy}>{social.friends.length} friend{social.friends.length === 1 ? "" : "s"}: {social.friends.slice(0,3).map((friend)=>friend.displayName ?? "Birder").join(", ")}</Text> : null}

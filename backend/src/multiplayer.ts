@@ -479,7 +479,7 @@ export async function redeemMultiplayerInvite(codeInput: string, inviteePlayerId
     return enqueueLocalWrite(async () => {
       const store = await readLocalStore();
       const invite = store.invites[code];
-      if (!invite || invite.status !== "pending" || Date.parse(invite.expiresAt) < Date.now()) throw new Error("This invite is no longer available.");
+      if (!invite || invite.status !== "pending" || Date.parse(invite.expiresAt) < Date.now()) throw new Error("Invalid or unavailable invite.");
       if (invite.inviterPlayerId === inviteePlayerId) throw new Error("You cannot redeem your own invite.");
       if (Object.values(store.invites).some((entry) => entry.redeemedByPlayerId === inviteePlayerId)) throw new Error("This account has already redeemed an invite.");
       const redeemed = { ...invite, status: "redeemed" as const, redeemedByPlayerId: inviteePlayerId, redeemedAt: new Date().toISOString() };
@@ -497,7 +497,7 @@ export async function redeemMultiplayerInvite(codeInput: string, inviteePlayerId
     .update({ status: "redeemed", redeemed_by_player_id: inviteePlayerId, redeemed_at: new Date().toISOString() })
     .eq("code", code).eq("status", "pending").gt("expires_at", new Date().toISOString()).neq("inviter_player_id", inviteePlayerId).select("*").maybeSingle();
   supabaseError(error);
-  if (!data) throw new Error("This invite is no longer available.");
+  if (!data) throw new Error("Invalid or unavailable invite.");
   const invite = inviteFromRow(data as Record<string, unknown>);
   await insertFriendPair(invite.inviterPlayerId, inviteePlayerId);
   return invite;
