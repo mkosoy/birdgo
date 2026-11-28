@@ -1,3 +1,4 @@
+import { loadMultiplayerAccountSession, type MultiplayerAccountSession } from "../store/accountAuth";
 import { createElement, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
@@ -6,6 +7,7 @@ import type { TrainerProfile } from "../types";
 import type { MultiplayerSettings } from "../store/multiplayer";
 import { fetchMultiplayerBlocks, fetchMultiplayerStatus, setMultiplayerBlock, type MultiplayerBlockedPlayer } from "../api";
 import { multiplayerSecret } from "../store/multiplayer";
+import { accountSignInConfigured, initializeMultiplayerAccount, signInWithProvider, signOutMultiplayerAccount } from "../utils/accountAuth";
 
 interface Props {
   profile: TrainerProfile;
@@ -53,9 +55,12 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
   const [error, setError] = useState<string>();
   const [available, setAvailable] = useState<boolean>();
   const [blockedPlayers, setBlockedPlayers] = useState<MultiplayerBlockedPlayer[]>([]);
+  const [account, setAccount] = useState<MultiplayerAccountSession>();
+  const [accountBusy, setAccountBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    void initializeMultiplayerAccount().then((session) => { if (!cancelled && session) setAccount(session); }).catch(() => undefined);
     void fetchMultiplayerStatus()
       .then(async (status) => {
         if (cancelled) return;
@@ -63,7 +68,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
         if (!status.enabled) return;
         try {
           const secret = await multiplayerSecret();
-          const response = await fetchMultiplayerBlocks(secret);
+          const response = await fetchMultiplayerBlocks({ secret, accessToken: (await loadMultiplayerAccountSession())?.accessToken });
           if (!cancelled) setBlockedPlayers(Array.isArray(response.blocks) ? response.blocks : []);
         } catch {
           if (!cancelled) setBlockedPlayers([]);
@@ -113,10 +118,31 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     }
   };
 
+  const signIn = async (provider: "google" | "apple") => {
+    if (accountBusy) return;
+    setAccountBusy(true);
+    setError(undefined);
+    try {
+      const session = await signInWithProvider(provider);
+      if (session) setAccount(session);
+    } catch (signInError) {
+      setError(signInError instanceof Error ? signInError.message : "Sign-in could not be completed.");
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
+  const signOut = async () => {
+    setAccountBusy(true);
+    await signOutMultiplayerAccount().catch(() => undefined);
+    setAccount(undefined);
+    setAccountBusy(false);
+  };
+
   const unblockPlayer = async (player: MultiplayerBlockedPlayer) => {
     try {
       const secret = await multiplayerSecret();
-      await setMultiplayerBlock(secret, player.playerId, false);
+      await setMultiplayerBlock({ secret, accessToken: (await loadMultiplayerAccountSession())?.accessToken }, player.playerId, false);
       setBlockedPlayers((current) => current.filter((entry) => entry.playerId !== player.playerId));
     } catch {
       setError("Could not update blocked players right now.");
@@ -126,6 +152,19 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
   return <View style={styles.container}>
     <Text style={styles.sectionTitle}>Multiplayer profile</Text>
     <Text style={styles.copy}>Nearby players can see this profile, your approximate area, and birds you choose to share. Locations are rounded before leaving BirdGo.</Text>
+    <View style={styles.accountCard}>
+      <Text style={styles.accountTitle}>Account</Text>
+      {account ? <>
+        <Text style={styles.accountCopy}>Signed in{account.email ? ` as ${account.email}` : ""}. Your birder profile is saved to this account.</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="Sign out of BirdGo account" disabled={accountBusy} onPress={() => void signOut()}><Text style={styles.signOutText}>{accountBusy ? "Working…" : "Sign out"}</Text></Pressable>
+      </> : <>
+        <Text style={styles.accountCopy}>Playing as a guest. Sign in to save this profile across devices and keep it if BirdGo is reinstalled.</Text>
+        {accountSignInConfigured() ? <View style={styles.authButtons}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Continue with Google" style={styles.authButton} disabled={accountBusy} onPress={() => void signIn("google")}><Text style={styles.authButtonText}>{accountBusy ? "Working…" : "Continue with Google"}</Text></Pressable>
+          {Platform.OS !== "web" ? <Pressable accessibilityRole="button" accessibilityLabel="Continue with Apple" style={styles.authButtonSecondary} disabled={accountBusy} onPress={() => void signIn("apple")}><Text style={styles.authButtonText}>Continue with Apple</Text></Pressable> : null}
+        </View> : <Text style={styles.accountUnavailable}>Account sign-in is not configured in this build yet.</Text>}
+      </>}
+    </View>
     <View style={styles.photoRow}>
       {Platform.OS === "web" ? createElement("input", {
         type: "file",
@@ -199,6 +238,15 @@ const styles = StyleSheet.create({
   removeText: { color: "#9a3d3d", fontWeight: "800" },
   bioInput: { minHeight: 68, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, backgroundColor: "#ffffff", color: "#173c2b", fontSize: 13, textAlignVertical: "top" },
   error: { color: "#9a3d3d", fontSize: 12, fontWeight: "700" },
+  accountCard: { borderRadius: 12, padding: 11, backgroundColor: "#ffffff", gap: 7 },
+  accountTitle: { color: "#173c2b", fontWeight: "900", fontSize: 13 },
+  accountCopy: { color: "#52665a", fontSize: 12, lineHeight: 17 },
+  accountUnavailable: { color: "#7b6b32", fontSize: 12, lineHeight: 16, fontWeight: "700" },
+  authButtons: { gap: 7 },
+  authButton: { minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#2f7d5b" },
+  authButtonSecondary: { minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#173c2b" },
+  authButtonText: { color: "#fff", fontWeight: "900" },
+  signOutText: { color: "#9a3d3d", fontWeight: "900" },
   toggleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   toggleCopy: { flex: 1 },
   toggleTitle: { color: "#173c2b", fontWeight: "900", fontSize: 13 },

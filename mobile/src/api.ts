@@ -93,10 +93,18 @@ export function fetchMultiplayerStatus(): Promise<{ enabled: boolean }> {
   return request("/api/multiplayer/status");
 }
 
-function multiplayerRequest<T>(path: string, secret: string, body?: unknown): Promise<T> {
+export interface MultiplayerCredentials {
+  secret: string;
+  accessToken?: string;
+}
+
+function multiplayerRequest<T>(path: string, credentials: MultiplayerCredentials, body?: unknown, method?: "POST"): Promise<T> {
   return request<T>(path, {
-    method: body === undefined ? "GET" : "PUT",
-    headers: { Authorization: `Bearer ${secret}` },
+    method: method ?? (body === undefined ? "GET" : "PUT"),
+    headers: {
+      Authorization: `Bearer ${credentials.secret}`,
+      ...(credentials.accessToken ? { "x-birdgo-auth": credentials.accessToken } : {}),
+    },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
@@ -112,16 +120,16 @@ export interface MultiplayerProfileInput {
   shareActivity: boolean;
 }
 
-export function saveMultiplayerProfile(secret: string, input: MultiplayerProfileInput): Promise<{ playerId: string; profile: MultiplayerProfile }> {
-  return multiplayerRequest("/api/multiplayer/profile", secret, input);
+export function saveMultiplayerProfile(credentials: MultiplayerCredentials, input: MultiplayerProfileInput): Promise<{ playerId: string; profile: MultiplayerProfile }> {
+  return multiplayerRequest("/api/multiplayer/profile", credentials, input);
 }
 
-export function updateMultiplayerPresence(secret: string, input: { latitude: number; longitude: number; visible: boolean }): Promise<{ presence?: MultiplayerPresence }> {
-  return multiplayerRequest("/api/multiplayer/presence", secret, input);
+export function updateMultiplayerPresence(credentials: MultiplayerCredentials, input: { latitude: number; longitude: number; visible: boolean }): Promise<{ presence?: MultiplayerPresence }> {
+  return multiplayerRequest("/api/multiplayer/presence", credentials, input);
 }
 
-export function shareMultiplayerActivity(secret: string, input: { speciesCode: string; comName: string; sciName?: string; capturedAt: string; latitude: number; longitude: number }): Promise<{ activity?: MultiplayerCaptureActivity }> {
-  return multiplayerRequest("/api/multiplayer/activity", secret, input);
+export function shareMultiplayerActivity(credentials: MultiplayerCredentials, input: { speciesCode: string; comName: string; sciName?: string; capturedAt: string; latitude: number; longitude: number }): Promise<{ activity?: MultiplayerCaptureActivity }> {
+  return multiplayerRequest("/api/multiplayer/activity", credentials, input);
 }
 
 export interface MultiplayerBlockedPlayer {
@@ -134,16 +142,24 @@ export interface MultiplayerBlockedPlayer {
   bio?: string;
 }
 
-export function setMultiplayerBlock(secret: string, targetPlayerId: string, blocked: boolean): Promise<{ ok: boolean }> {
-  return multiplayerRequest("/api/multiplayer/block", secret, { targetPlayerId, blocked });
+export function setMultiplayerBlock(credentials: MultiplayerCredentials, targetPlayerId: string, blocked: boolean): Promise<{ ok: boolean }> {
+  return multiplayerRequest("/api/multiplayer/block", credentials, { targetPlayerId, blocked });
 }
 
-export function fetchMultiplayerBlocks(secret: string): Promise<{ blocks: MultiplayerBlockedPlayer[] }> {
-  return multiplayerRequest("/api/multiplayer/blocks", secret);
+export function fetchMultiplayerBlocks(credentials: MultiplayerCredentials): Promise<{ blocks: MultiplayerBlockedPlayer[] }> {
+  return multiplayerRequest("/api/multiplayer/blocks", credentials);
 }
 
-export function fetchNearbyPlayers(secret: string, latitude: number, longitude: number): Promise<{ players: NearbyPlayer[] }> {
-  return multiplayerRequest(`/api/multiplayer/nearby?lat=${latitude}&lng=${longitude}&radiusKm=2`, secret);
+export function fetchNearbyPlayers(credentials: MultiplayerCredentials, latitude: number, longitude: number): Promise<{ players: NearbyPlayer[] }> {
+  return multiplayerRequest(`/api/multiplayer/nearby?lat=${latitude}&lng=${longitude}&radiusKm=2`, credentials);
+}
+
+export function fetchMultiplayerAccount(credentials: MultiplayerCredentials): Promise<{ authenticated: boolean; playerId: string; account?: unknown; profile?: MultiplayerProfile }> {
+  return multiplayerRequest("/api/multiplayer/account", credentials);
+}
+
+export function linkMultiplayerAccount(credentials: MultiplayerCredentials): Promise<{ authenticated: boolean; migratedGuest: boolean; account: { playerId: string }; profile: MultiplayerProfile }> {
+  return multiplayerRequest("/api/multiplayer/auth/link", credentials, {}, "POST");
 }
 
 export function fetchChecklistNotes(subId: string, speciesCode: string): Promise<ChecklistNotes> {

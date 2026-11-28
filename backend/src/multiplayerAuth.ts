@@ -5,13 +5,7 @@ export interface MultiplayerAuthUser {
   email?: string;
 }
 
-interface CachedAuthUser {
-  user: MultiplayerAuthUser;
-  expiresAt: number;
-}
-
 let authClient: SupabaseClient | undefined;
-const authCache = new Map<string, CachedAuthUser>();
 
 function authClientInstance(): SupabaseClient {
   if (!authClient) {
@@ -31,13 +25,9 @@ function testAuthUser(token: string): MultiplayerAuthUser | undefined {
 export async function authenticateMultiplayerUser(token: string): Promise<MultiplayerAuthUser | undefined> {
   const localTestUser = testAuthUser(token);
   if (localTestUser) return localTestUser;
-  const cached = authCache.get(token);
-  if (cached && cached.expiresAt > Date.now()) return cached.user;
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) return undefined;
   const { data, error } = await authClientInstance().auth.getUser(token);
   if (error || !data.user?.id) return undefined;
   const user = { id: data.user.id, email: typeof data.user.email === "string" ? data.user.email : undefined };
-  if (authCache.size > 500) authCache.clear();
-  authCache.set(token, { user, expiresAt: Date.now() + 2 * 60 * 1000 });
   return user;
 }

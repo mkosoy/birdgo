@@ -1,3 +1,4 @@
+import { loadMultiplayerAccountSession } from "../store/accountAuth";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as Location from "expo-location";
@@ -871,7 +872,7 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
     if (!player) return;
     try {
       const secret = await multiplayerSecret();
-      await setMultiplayerBlock(secret, player.profile.playerId, true);
+      await setMultiplayerBlock({ secret, accessToken: (await loadMultiplayerAccountSession())?.accessToken }, player.profile.playerId, true);
       setNearbyPlayers((current) => current.filter((entry) => entry.profile.playerId !== player.profile.playerId));
       setHideCandidate(undefined);
       setHideError(undefined);

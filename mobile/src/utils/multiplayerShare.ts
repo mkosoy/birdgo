@@ -1,4 +1,5 @@
 import { fetchNearbyPlayers, saveMultiplayerProfile, shareMultiplayerActivity, updateMultiplayerPresence } from "../api";
+import { getMultiplayerAccessToken } from "./accountAuth";
 import { loadMultiplayerSettings, multiplayerSecret, type MultiplayerSettings } from "../store/multiplayer";
 import type { CaptureRecord, Coordinates, NearbyPlayer, TrainerProfile } from "../types";
 
@@ -19,13 +20,18 @@ function coarseCoordinate(value: number, precisionMeters: number): number {
   return Math.round(value / degrees) * degrees;
 }
 
+async function multiplayerCredentials() {
+  const [secret, accessToken] = await Promise.all([multiplayerSecret(), getMultiplayerAccessToken()]);
+  return { secret, accessToken };
+}
+
 export async function syncMultiplayerProfile(trainer: TrainerProfile, settings?: MultiplayerSettings): Promise<boolean> {
   try {
     const current = settings ?? await loadMultiplayerSettings();
     const syncKey = JSON.stringify([trainer.name, trainer.avatarColor, trainer.accentColor, trainer.accessory, smallHash(trainer.avatarImage), trainer.bio ?? "", current.sharePresence, current.shareActivity]);
     if (syncKey === lastProfileSyncKey && Date.now() - lastProfileSyncAt < 10 * 60 * 1000) return true;
     const secret = await multiplayerSecret();
-    await saveMultiplayerProfile(secret, {
+    await saveMultiplayerProfile(await multiplayerCredentials(), {
       displayName: trainer.name,
       avatarColor: trainer.avatarColor,
       accentColor: trainer.accentColor,
@@ -48,7 +54,7 @@ export async function heartbeatMultiplayerPresence(location: Coordinates, traine
     const settings = await loadMultiplayerSettings();
     const secret = await multiplayerSecret();
     if (!(await syncMultiplayerProfile(trainer, settings))) return;
-    await updateMultiplayerPresence(secret, {
+    await updateMultiplayerPresence(await multiplayerCredentials(), {
       latitude: coarseCoordinate(location.latitude, PRESENCE_PRECISION_METERS),
       longitude: coarseCoordinate(location.longitude, PRESENCE_PRECISION_METERS),
       visible: settings.sharePresence,
@@ -64,7 +70,7 @@ export async function shareCaptureWithMultiplayer(record: CaptureRecord): Promis
     const settings = await loadMultiplayerSettings();
     if (!settings.shareActivity) return;
     const secret = await multiplayerSecret();
-    await shareMultiplayerActivity(secret, {
+    await shareMultiplayerActivity(await multiplayerCredentials(), {
       speciesCode: record.speciesCode,
       comName: record.commonName,
       sciName: record.sciName ?? undefined,
@@ -82,7 +88,7 @@ export async function loadNearbyPlayers(location: Coordinates): Promise<NearbyPl
     const settings = await loadMultiplayerSettings();
     if (!settings.sharePresence) return [];
     const secret = await multiplayerSecret();
-    const response = await fetchNearbyPlayers(secret, coarseCoordinate(location.latitude, PRESENCE_PRECISION_METERS), coarseCoordinate(location.longitude, PRESENCE_PRECISION_METERS));
+    const response = await fetchNearbyPlayers(await multiplayerCredentials(), coarseCoordinate(location.latitude, PRESENCE_PRECISION_METERS), coarseCoordinate(location.longitude, PRESENCE_PRECISION_METERS));
     return Array.isArray(response.players) ? response.players : [];
   } catch {
     return [];

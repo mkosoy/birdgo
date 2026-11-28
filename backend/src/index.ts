@@ -488,6 +488,7 @@ async function resolveMultiplayerIdentity(request: Request): Promise<Multiplayer
     throw new MultiplayerIdentityError(error instanceof Error ? error.message : "Unable to verify account migration.", 502);
   });
   if (migrated) throw new MultiplayerIdentityError("This guest profile has been migrated. Sign in to continue multiplayer.", 409);
+  if (process.env.MULTIPLAYER_REQUIRE_ACCOUNT === "true") throw new MultiplayerIdentityError("Sign in is required for multiplayer.", 403);
   return { playerId, secret };
 }
 
