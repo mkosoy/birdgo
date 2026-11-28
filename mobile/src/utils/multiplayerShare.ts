@@ -7,6 +7,13 @@ const ACTIVITY_PRECISION_METERS = 1000;
 let lastProfileSyncKey: string | undefined;
 let lastProfileSyncAt = 0;
 
+function smallHash(value: string | undefined): number {
+  if (!value) return 0;
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
+  return hash;
+}
+
 function coarseCoordinate(value: number, precisionMeters: number): number {
   const degrees = precisionMeters / 111_320;
   return Math.round(value / degrees) * degrees;
@@ -15,7 +22,7 @@ function coarseCoordinate(value: number, precisionMeters: number): number {
 export async function syncMultiplayerProfile(trainer: TrainerProfile, settings?: MultiplayerSettings): Promise<boolean> {
   try {
     const current = settings ?? await loadMultiplayerSettings();
-    const syncKey = JSON.stringify([trainer.name, trainer.avatarColor, trainer.accentColor, trainer.accessory, trainer.avatarImage?.length ?? 0, trainer.bio ?? "", current.sharePresence, current.shareActivity]);
+    const syncKey = JSON.stringify([trainer.name, trainer.avatarColor, trainer.accentColor, trainer.accessory, smallHash(trainer.avatarImage), trainer.bio ?? "", current.sharePresence, current.shareActivity]);
     if (syncKey === lastProfileSyncKey && Date.now() - lastProfileSyncAt < 10 * 60 * 1000) return true;
     const secret = await multiplayerSecret();
     await saveMultiplayerProfile(secret, {
