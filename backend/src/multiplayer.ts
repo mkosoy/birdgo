@@ -343,7 +343,7 @@ export async function readNearbyPlayers(latitude: number, longitude: number, rad
       .flatMap((presence) => {
         const profile = store.profiles[presence.playerId];
         const recentCaptures = normalizeActivities(store.activity[presence.playerId]);
-        return profile ? [{ profile: publicProfile(profile), presence, recentCapture: recentCaptures[0], recentCaptures }] : [];
+        return profile?.sharePresence ? [{ profile: publicProfile(profile), presence, recentCapture: recentCaptures[0], recentCaptures }] : [];
       });
   }
   const members = await upstashCommand<string[]>(["GEOSEARCH", geoKey, "FROMLONLAT", longitude, latitude, "BYRADIUS", boundedRadius, "km", "ASC", "COUNT", boundedLimit]);
@@ -355,7 +355,10 @@ export async function readNearbyPlayers(latitude: number, longitude: number, rad
       continue;
     }
     const profile = await readProfile(playerId);
-    if (!profile) continue;
+    if (!profile?.sharePresence) {
+      await upstashCommand(["ZREM", geoKey, playerId]).catch(() => undefined);
+      continue;
+    }
     const recentCaptures = await readActivities(playerId);
     players.push({ profile: publicProfile(profile), presence, recentCapture: recentCaptures[0], recentCaptures });
   }
