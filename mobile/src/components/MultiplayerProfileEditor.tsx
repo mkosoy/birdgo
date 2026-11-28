@@ -151,7 +151,7 @@ const styles = StyleSheet.create({
   container: { marginTop: 16, padding: 12, borderRadius: 14, backgroundColor: "#edf6ef", gap: 9 },
   sectionTitle: { color: "#173c2b", fontWeight: "900", fontSize: 15 },
   copy: { color: "#52665a", fontSize: 12, lineHeight: 17 },
-  photoRow: { flexDirection: "row", gap: 8, alignItems: "center" },
+  photoRow: { flexDirection: "row", gap: 8, alignItems: "center", flexWrap: "wrap" },
   photoButton: { minHeight: 42, borderRadius: 21, paddingHorizontal: 15, alignItems: "center", justifyContent: "center", backgroundColor: "#2f7d5b" },
   photoButtonText: { color: "#fff", fontWeight: "900" },
   removeButton: { minHeight: 42, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
