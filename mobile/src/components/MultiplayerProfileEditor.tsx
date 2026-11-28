@@ -98,7 +98,6 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       const code = queryCode ?? await loadPendingInviteCode();
       if (code && /^[A-Za-z0-9_-]{8,32}$/.test(code)) {
         setInviteCode(code);
-        setNotice("Invite code ready. Sign in, then redeem it to add your friend.");
       }
     })();
   }, []);
@@ -165,7 +164,8 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     if (!account) return;
     if (!confirmingDelete) {
       setConfirmingDelete(true);
-      setError("Tap again to permanently delete your multiplayer account, profile, friends, invites, and shared activity.");
+      setError(undefined);
+      setNotice(undefined);
       return;
     }
     setAccountBusy(true);
@@ -242,6 +242,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       <Text style={styles.accountTitle}>Account</Text>
       {account ? <>
         <Text style={styles.accountCopy}>Signed in{account.email ? ` as ${account.email}` : ""}. Your birder profile is saved to this account.</Text>
+        {confirmingDelete ? <Text style={styles.deleteWarning}>Tap again to permanently delete your multiplayer account, profile, friends, invites, and shared activity.</Text> : null}
         <View style={styles.accountActions}>
           <Pressable accessibilityRole="button" accessibilityLabel="Sign out of BirdGo account" disabled={accountBusy} onPress={() => void signOut()}><Text style={styles.signOutText}>{accountBusy ? "Working…" : "Sign out"}</Text></Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={confirmingDelete ? "Confirm permanent multiplayer account deletion" : "Delete multiplayer account"} disabled={accountBusy} onPress={() => void deleteAccount()}><Text style={styles.deleteText}>{confirmingDelete ? "Confirm delete" : "Delete account"}</Text></Pressable>
@@ -259,6 +260,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       <Pressable accessibilityRole="button" accessibilityLabel="Copy friend invite code" disabled={accountBusy} onPress={() => void inviteFriend()}><Text style={styles.unblockText}>{social?.pendingInvite ? `Copy invite ${social.pendingInvite.code}` : "Invite a friend"}</Text></Pressable>
       {social?.pendingInvite ? <Text style={styles.accountCopy}>Single-use code: {social.pendingInvite.code}</Text> : null}
       <TextInput value={inviteCode} onChangeText={setInviteCode} placeholder="Redeem invite code" placeholderTextColor="#789086" style={styles.inviteInput} autoCapitalize="none" />
+      {inviteCode.trim() ? <Text style={styles.accountCopy}>{account ? "Invite code ready. Redeem it to add your friend." : "Invite code ready. Sign in, then redeem it to add your friend."}</Text> : null}
       {inviteCode.trim() ? <Pressable accessibilityRole="button" accessibilityLabel="Redeem invite code" disabled={accountBusy} onPress={() => void redeemInvite()}><Text style={styles.unblockText}>Redeem invite</Text></Pressable> : null}
       {social?.friends.length ? <View style={styles.friendList}>{social.friends.slice(0, 5).map((friend) => <View key={friend.playerId} style={styles.friendRow}>
         <Text style={styles.friendName} numberOfLines={1}>{friend.displayName ?? "Birder"}</Text>
@@ -353,6 +355,7 @@ const styles = StyleSheet.create({
   accountActions: { flexDirection: "row", gap: 14, alignItems: "center" },
   signOutText: { color: "#52665a", fontWeight: "900" },
   deleteText: { color: "#9a3d3d", fontWeight: "900" },
+  deleteWarning: { color: "#9a3d3d", fontSize: 12, lineHeight: 16, fontWeight: "800" },
   toggleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   toggleCopy: { flex: 1 },
   toggleTitle: { color: "#173c2b", fontWeight: "900", fontSize: 13 },

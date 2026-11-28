@@ -969,7 +969,7 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
             <Text style={styles.modeButtonText}>{firstPerson ? "Walk" : "Above"}</Text>
           </Pressable>
         )}
-        {nearbyPlayers.length ? <Pressable accessibilityLabel={`${nearbyPlayers.length} birders nearby. View profiles.`} style={styles.playersControl} onPress={() => setPlayersOpen(true)}>
+        {nearbyPlayers.length ? <Pressable accessibilityLabel={`${nearbyPlayers.length} ${nearbyPlayers.length === 1 ? "birder" : "birders"} nearby. View profiles.`} style={styles.playersControl} onPress={() => setPlayersOpen(true)}>
           <Ionicons name="people" size={16} color="#ffffff" />
           <Text style={styles.playersControlText}>{nearbyPlayers.length}</Text>
         </Pressable> : null}
