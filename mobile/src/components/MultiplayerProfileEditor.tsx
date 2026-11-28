@@ -1,0 +1,107 @@
+import { useEffect, useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import * as ImagePicker from "expo-image-picker";
+import * as ImageManipulator from "expo-image-manipulator";
+import type { TrainerProfile } from "../types";
+import type { MultiplayerSettings } from "../store/multiplayer";
+import { fetchMultiplayerStatus } from "../api";
+
+interface Props {
+  profile: TrainerProfile;
+  settings: MultiplayerSettings;
+  onProfileChange: (profile: TrainerProfile) => void;
+  onSettingsChange: (settings: MultiplayerSettings) => void;
+}
+
+async function resizedAvatar(uri: string, width: number, compress: number): Promise<string | undefined> {
+  const result = await ImageManipulator.manipulateAsync(uri, [{ resize: { width } }], {
+    compress,
+    format: ImageManipulator.SaveFormat.JPEG,
+    base64: true,
+  });
+  if (!result.base64) return undefined;
+  const dataUrl = `data:image/jpeg;base64,${result.base64}`;
+  return dataUrl.length <= 120_000 ? dataUrl : undefined;
+}
+
+export function MultiplayerProfileEditor({ profile, settings, onProfileChange, onSettingsChange }: Props) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const [available, setAvailable] = useState<boolean>();
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchMultiplayerStatus()
+      .then((status) => { if (!cancelled) setAvailable(status.enabled); })
+      .catch(() => { if (!cancelled) setAvailable(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  const choosePhoto = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setError("Photo access is needed to choose a profile photo.");
+        return;
+      }
+      const selected = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.85,
+      });
+      const asset = selected.assets?.[0];
+      if (selected.canceled || !asset?.uri) return;
+      const dataUrl = await resizedAvatar(asset.uri, 192, 0.68) ?? await resizedAvatar(asset.uri, 128, 0.5);
+      if (!dataUrl) {
+        setError("That photo is still too large after resizing. Try a simpler crop.");
+        return;
+      }
+      onProfileChange({ ...profile, avatarImage: dataUrl });
+    } catch {
+      setError("Could not prepare that photo. Try another image.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return <View style={styles.container}>
+    <Text style={styles.sectionTitle}>Multiplayer profile</Text>
+    <Text style={styles.copy}>Nearby players can see this profile, your approximate area, and birds you choose to share. Locations are rounded before leaving BirdGo.</Text>
+    <View style={styles.photoRow}>
+      <Pressable accessibilityRole="button" style={styles.photoButton} onPress={() => void choosePhoto()}>
+        {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.photoButtonText}>{profile.avatarImage ? "Change photo" : "Add photo"}</Text>}
+      </Pressable>
+      {profile.avatarImage ? <Pressable accessibilityRole="button" style={styles.removeButton} onPress={() => onProfileChange({ ...profile, avatarImage: undefined })}><Text style={styles.removeText}>Remove</Text></Pressable> : null}
+    </View>
+    {error ? <Text style={styles.error}>{error}</Text> : null}
+    {available === false ? <Text style={styles.error}>Multiplayer server is unavailable right now; edits will be kept locally.</Text> : null}
+    <View style={styles.toggleRow}>
+      <View style={styles.toggleCopy}><Text style={styles.toggleTitle}>Show me nearby</Text><Text style={styles.toggleText}>Share an approximate 250m area while BirdGo is open.</Text></View>
+      <Switch value={settings.sharePresence} onValueChange={(sharePresence) => onSettingsChange({ ...settings, sharePresence })} />
+    </View>
+    <View style={styles.toggleRow}>
+      <View style={styles.toggleCopy}><Text style={styles.toggleTitle}>Share recent birds</Text><Text style={styles.toggleText}>Show your latest captured species with an approximate 1km area.</Text></View>
+      <Switch value={settings.shareActivity} onValueChange={(shareActivity) => onSettingsChange({ ...settings, shareActivity })} />
+    </View>
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  container: { marginTop: 16, padding: 12, borderRadius: 14, backgroundColor: "#edf6ef", gap: 9 },
+  sectionTitle: { color: "#173c2b", fontWeight: "900", fontSize: 15 },
+  copy: { color: "#52665a", fontSize: 12, lineHeight: 17 },
+  photoRow: { flexDirection: "row", gap: 8, alignItems: "center" },
+  photoButton: { minHeight: 42, borderRadius: 21, paddingHorizontal: 15, alignItems: "center", justifyContent: "center", backgroundColor: "#2f7d5b" },
+  photoButtonText: { color: "#fff", fontWeight: "900" },
+  removeButton: { minHeight: 42, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
+  removeText: { color: "#9a3d3d", fontWeight: "800" },
+  error: { color: "#9a3d3d", fontSize: 12, fontWeight: "700" },
+  toggleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  toggleCopy: { flex: 1 },
+  toggleTitle: { color: "#173c2b", fontWeight: "900", fontSize: 13 },
+  toggleText: { color: "#52665a", fontSize: 11, lineHeight: 15, marginTop: 2 },
+});

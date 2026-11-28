@@ -202,6 +202,19 @@ export async function readProfile(playerId: string): Promise<MultiplayerProfile 
   return parseJson<MultiplayerProfile>(await upstashCommand<string | null>(["GET", profileKey(playerId)]));
 }
 
+async function deletePresence(playerId: string): Promise<void> {
+  if (localStoreFile()) {
+    await enqueueLocalWrite(async () => {
+      const store = await readLocalStore();
+      delete store.presence[playerId];
+      await writeLocalStore(store);
+    });
+    return;
+  }
+  await upstashCommand(["DEL", presenceKey(playerId)]);
+  await upstashCommand(["ZREM", geoKey, playerId]);
+}
+
 export async function writeProfile(secret: string, input: MultiplayerProfileInput): Promise<MultiplayerProfile> {
   const playerId = playerIdFromSecret(secret);
   const existing = await readProfile(playerId);
@@ -212,9 +225,10 @@ export async function writeProfile(secret: string, input: MultiplayerProfileInpu
       store.profiles[playerId] = profile;
       await writeLocalStore(store);
     });
-    return profile;
+  } else {
+    await upstashCommand(["SET", profileKey(playerId), JSON.stringify(profile)]);
   }
-  await upstashCommand(["SET", profileKey(playerId), JSON.stringify(profile)]);
+  if (!profile.sharePresence) await deletePresence(playerId);
   return profile;
 }
 
@@ -223,16 +237,7 @@ export async function writePresence(secret: string, latitude: number, longitude:
   const profile = await readProfile(playerId);
   if (!profile) throw new Error("Profile is required before sharing presence.");
   if (!visible || !profile.sharePresence) {
-    if (localStoreFile()) {
-      await enqueueLocalWrite(async () => {
-        const store = await readLocalStore();
-        delete store.presence[playerId];
-        await writeLocalStore(store);
-      });
-    } else {
-      await upstashCommand(["DEL", presenceKey(playerId)]);
-      await upstashCommand(["ZREM", geoKey, playerId]);
-    }
+    await deletePresence(playerId);
     return undefined;
   }
   const presence: MultiplayerPresence = {

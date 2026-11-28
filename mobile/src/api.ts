@@ -1,5 +1,5 @@
 import { API_BASE_URL } from "./config";
-import type { BirdAbundance, CanonicalSpeciesResult, EbirdObservation, ChecklistNotes, HuntWeather, IdentificationResult, SpeciesGuide } from "./types";
+import type { BirdAbundance, CanonicalSpeciesResult, EbirdObservation, ChecklistNotes, HuntWeather, IdentificationResult, MultiplayerCaptureActivity, MultiplayerPresence, MultiplayerProfile, NearbyPlayer, SpeciesGuide } from "./types";
 
 interface RawEbirdObservation {
   lat?: number;
@@ -87,6 +87,45 @@ export function canonicalizeSpecies(items: Array<{ speciesCode?: string; comName
     method: "POST",
     body: JSON.stringify({ items }),
   });
+}
+
+export function fetchMultiplayerStatus(): Promise<{ enabled: boolean }> {
+  return request("/api/multiplayer/status");
+}
+
+function multiplayerRequest<T>(path: string, secret: string, body?: unknown): Promise<T> {
+  return request<T>(path, {
+    method: body === undefined ? "GET" : "PUT",
+    headers: { Authorization: `Bearer ${secret}` },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+export interface MultiplayerProfileInput {
+  displayName: string;
+  avatarColor: string;
+  accentColor: string;
+  accessory: string;
+  avatarImage?: string | null;
+  bio?: string | null;
+  sharePresence: boolean;
+  shareActivity: boolean;
+}
+
+export function saveMultiplayerProfile(secret: string, input: MultiplayerProfileInput): Promise<{ playerId: string; profile: MultiplayerProfile }> {
+  return multiplayerRequest("/api/multiplayer/profile", secret, input);
+}
+
+export function updateMultiplayerPresence(secret: string, input: { latitude: number; longitude: number; visible: boolean }): Promise<{ presence?: MultiplayerPresence }> {
+  return multiplayerRequest("/api/multiplayer/presence", secret, input);
+}
+
+export function shareMultiplayerActivity(secret: string, input: { speciesCode: string; comName: string; sciName?: string; capturedAt: string; latitude: number; longitude: number }): Promise<{ activity?: MultiplayerCaptureActivity }> {
+  return multiplayerRequest("/api/multiplayer/activity", secret, input);
+}
+
+export function fetchNearbyPlayers(secret: string, latitude: number, longitude: number): Promise<{ players: NearbyPlayer[] }> {
+  return multiplayerRequest(`/api/multiplayer/nearby?lat=${latitude}&lng=${longitude}&radiusKm=2`, secret);
 }
 
 export function fetchChecklistNotes(subId: string, speciesCode: string): Promise<ChecklistNotes> {

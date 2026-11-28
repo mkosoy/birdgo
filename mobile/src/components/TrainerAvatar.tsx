@@ -1,10 +1,11 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
 import type { TrainerProfile } from "../types";
 
 export function TrainerAvatar({ profile, size = 48 }: { profile: TrainerProfile; size?: number }) {
   const scale = size / 48;
   return <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2, backgroundColor: profile.avatarColor }]}> 
+    {profile.avatarImage ? <Image source={{ uri: profile.avatarImage }} style={styles.photo} /> : null}
     <View style={[styles.head, { width: 18 * scale, height: 18 * scale, borderRadius: 9 * scale, top: 7 * scale }]} />
     <View style={[styles.eye, { width: 2.4 * scale, height: 2.4 * scale, borderRadius: 1.2 * scale, top: 13 * scale, left: 19 * scale }]} />
     <View style={[styles.eye, { width: 2.4 * scale, height: 2.4 * scale, borderRadius: 1.2 * scale, top: 13 * scale, right: 19 * scale }]} />
@@ -19,6 +20,7 @@ export function TrainerAvatar({ profile, size = 48 }: { profile: TrainerProfile;
 
 const styles = StyleSheet.create({
   avatar: { alignItems: "center", justifyContent: "center", overflow: "hidden", borderWidth: 2, borderColor: "#ffffff" },
+  photo: { position: "absolute", width: "100%", height: "100%" },
   head: { position: "absolute", backgroundColor: "#f2c39b" },
   eye: { position: "absolute", backgroundColor: "#26342d" },
   smile: { position: "absolute", borderBottomWidth: 1.6, borderColor: "#26342d" },

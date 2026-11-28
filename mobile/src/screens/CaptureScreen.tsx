@@ -15,6 +15,7 @@ import { Bird3DPreview } from "../components/Bird3DPreview";
 import { CaptureCelebration } from "../components/CaptureCelebration";
 import { applySpeciesCaptureCount, rarityForSpecies, speciesKeyAliases, xpForCapture, type SpeciesCountGroup } from "../utils/progression";
 import { buildDailyQuests } from "../utils/quests";
+import { shareCaptureWithMultiplayer } from "../utils/multiplayerShare";
 
 type Props = { hint?: SeenSpecies; onHintConsumed?: () => void; onCaptureSaved?: (capture: { speciesCode?: string; commonName: string; sciName?: string | null; encounterId?: string }) => void };
 
@@ -191,6 +192,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
         rarity,
         verified: false,
       });
+      void shareCaptureWithMultiplayer(record);
       const earnedXp = record.xpAwarded ?? 0;
       const questUpdates = questUpdatesForCapture(captures, skyfriends, speciesCaptureCounts, record);
       const firstSpecies = earnedXp > xpForCapture({ rarity, verified: false, speciesCode: contextSpecies.speciesCode, commonName: contextSpecies.comName, sciName: contextSpecies.sciName }, false);
@@ -259,6 +261,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
         rarity,
         verified,
       });
+      void shareCaptureWithMultiplayer(record);
       const earnedXp = record.xpAwarded ?? 0;
       const questUpdates = questUpdatesForCapture(captures, skyfriends, speciesCaptureCounts, record);
       const firstSpecies = earnedXp > xpForCapture({ rarity, verified, speciesCode: contextSpecies?.speciesCode, commonName, sciName: contextSpecies?.sciName ?? result.sciName }, false);

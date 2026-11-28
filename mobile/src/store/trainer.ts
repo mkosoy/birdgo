@@ -14,12 +14,17 @@ export const defaultTrainerProfile: TrainerProfile = {
   accessory: "cap",
 };
 
+function validAvatarImage(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 120_000 && /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value);
+}
+
 export function sanitizeTrainerProfile(value?: Partial<TrainerProfile>): TrainerProfile {
   return {
     name: typeof value?.name === "string" && value.name.trim() ? value.name.trim().slice(0, 24) : defaultTrainerProfile.name,
     avatarColor: validColors.has(value?.avatarColor ?? "") ? value?.avatarColor as string : defaultTrainerProfile.avatarColor,
     accentColor: validAccentColors.has(value?.accentColor ?? "") ? value?.accentColor as string : defaultTrainerProfile.accentColor,
     accessory: validAccessories.has(value?.accessory as TrainerAccessory) ? value?.accessory as TrainerAccessory : defaultTrainerProfile.accessory,
+    ...(validAvatarImage(value?.avatarImage) ? { avatarImage: value.avatarImage } : {}),
   };
 }
 
