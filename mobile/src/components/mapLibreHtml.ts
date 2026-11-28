@@ -99,7 +99,7 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
     .nb-row.prismatic .nb-thumb { box-shadow: 0 0 0 2px #ffd766 inset, 0 0 10px rgba(255,215,102,.5); background: linear-gradient(145deg, #fff2bc, #dffaff); }
     .nb-row.prismatic .nb-name { color: #8a6210; }
     .nb-row.prismatic .nb-go { background: linear-gradient(135deg, #d6a525, #735eea); }
-    .player-marker { position: absolute; width: 40px; height: 40px; background: linear-gradient(145deg, #7d64f2, #4633a7); border: 3px solid white; box-shadow: 0 0 0 2px rgba(125,100,242,.34), 0 3px 9px rgba(0,0,0,.32); cursor: pointer; overflow: hidden; }
+    .player-marker { position: absolute; width: 32px; height: 32px; background: linear-gradient(145deg, #7d64f2, #4633a7); border: 2px solid white; box-shadow: 0 0 0 3px rgba(125,100,242,.62), 0 3px 9px rgba(0,0,0,.32); cursor: pointer; overflow: hidden; }
     .player-marker::after { content: ''; position: absolute; left: calc(50% - 17px); bottom: -9px; width: 34px; height: 10px; border-radius: 50%; background: rgba(26,20,66,.34); filter: blur(1.2px); pointer-events: none; }
     .player-marker img, .user-marker img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
     .player-marker span, .user-marker span { position: relative; z-index: 0; font-size: 15px; font-weight: 900; }
@@ -700,7 +700,7 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
         var id = String(player.id || index);
         for (var position = 0; position < id.length; position += 1) hash = (hash * 31 + id.charCodeAt(position)) >>> 0;
         var angle = (hash % 360) * Math.PI / 180;
-        var radius = 0.000035 + (hash % 4) * 0.000012;
+        var radius = 0.00011 + (hash % 4) * 0.000035;
         return { latitude: player.latitude + Math.cos(angle) * radius, longitude: player.longitude + Math.sin(angle) * radius };
       }
       function openPlayerPopup(player, coordinates) {

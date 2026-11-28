@@ -257,7 +257,7 @@ ${speciesAudioScript()}
         var id = String(player.id || index);
         for (var position = 0; position < id.length; position += 1) hash = (hash * 31 + id.charCodeAt(position)) >>> 0;
         var angle = (hash % 360) * Math.PI / 180;
-        var radius = 0.000035 + (hash % 4) * 0.000012;
+        var radius = 0.00011 + (hash % 4) * 0.000035;
         return { latitude: player.latitude + Math.cos(angle) * radius, longitude: player.longitude + Math.sin(angle) * radius };
       }
       function playerMarkerHtml(player) {

@@ -12,6 +12,7 @@ import { BirdMap } from "../components/BirdMap";
 import { SkyfriendWatch } from "../components/SkyfriendWatch";
 import { BirdwalkPlanner } from "../components/BirdwalkPlanner";
 import { SpeciesGuide } from "../components/SpeciesGuide";
+import { NearbyPlayersModal } from "../components/NearbyPlayersModal";
 import type { BirdMapMode } from "../components/BirdMap";
 import { useBirds } from "../hooks/useBirds";
 import { useCollection } from "../hooks/useCollection";
@@ -112,6 +113,7 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
   const weather = useWeather(location);
   const { trainer, refresh: refreshTrainer } = useTrainerProfile();
   const [nearbyPlayers, setNearbyPlayers] = useState<NearbyPlayer[]>([]);
+  const [playersOpen, setPlayersOpen] = useState(false);
   const { saveSeen, captures, skyfriends, saveSkyfriend, refresh: refreshCollection } = useCollection();
   const collectingSkyfriends = useRef(new Set<string>());
   const [spawnSpeciesAssignments, setSpawnSpeciesAssignments] = useState<Record<string, string[]> | null>(null);
@@ -918,6 +920,10 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
             <Text style={styles.modeButtonText}>{firstPerson ? "Walk" : "Above"}</Text>
           </Pressable>
         )}
+        {nearbyPlayers.length ? <Pressable accessibilityLabel={`${nearbyPlayers.length} birders nearby. View profiles.`} style={styles.playersControl} onPress={() => setPlayersOpen(true)}>
+          <Ionicons name="people" size={16} color="#ffffff" />
+          <Text style={styles.playersControlText}>{nearbyPlayers.length}</Text>
+        </Pressable> : null}
         </View>
         {visibleRareHunt ? <View style={[styles.rareCard, toastOpen && styles.rareCardBelowToast]}>
           <Text style={styles.rareEyebrow}>{visibleRareHuntIsNew ? "New rare hunt nearby" : "Rare hunt nearby"}</Text>
@@ -1002,6 +1008,7 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
           onClose={() => setWatchTarget(undefined)}
         />
       )}
+      {playersOpen ? <NearbyPlayersModal players={nearbyPlayers} onClose={() => setPlayersOpen(false)} /> : null}
       {guideTarget && (
         <Modal visible transparent animationType="slide" onRequestClose={() => setGuideTarget(undefined)}>
           <View style={styles.guideBackdrop}>
@@ -1033,6 +1040,8 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   topOverlay: { position: "absolute", top: 0, left: 16, right: 16, paddingTop: 8, gap: 8 },
   controlRail: { alignSelf: "flex-end", flexDirection: "row", gap: 6 },
+  playersControl: { flexDirection: "row", alignItems: "center", gap: 3, minHeight: 36, paddingHorizontal: 9, borderRadius: 18, backgroundColor: "rgba(93,73,190,.94)" },
+  playersControlText: { color: "#fff", fontSize: 12, fontWeight: "900" },
   modeButton: { minWidth: 64, height: 44, paddingHorizontal: 5, backgroundColor: "#ffffffee", borderRadius: 14, elevation: 3, alignItems: "center", justifyContent: "center" },
   modeButtonActive: { backgroundColor: "#d9efe1", borderWidth: 2, borderColor: "#2f7d5b" },
   modeButtonText: { color: "#173c2b", fontWeight: "700" },
