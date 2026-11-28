@@ -226,6 +226,18 @@ async function deletePresence(playerId: string): Promise<void> {
   await upstashCommand(["ZREM", geoKey, playerId]);
 }
 
+async function deleteActivity(playerId: string): Promise<void> {
+  if (localStoreFile()) {
+    await enqueueLocalWrite(async () => {
+      const store = await readLocalStore();
+      delete store.activity[playerId];
+      await writeLocalStore(store);
+    });
+    return;
+  }
+  await upstashCommand(["DEL", activityKey(playerId)]);
+}
+
 export async function writeProfile(secret: string, input: MultiplayerProfileInput): Promise<MultiplayerProfile> {
   const playerId = playerIdFromSecret(secret);
   const existing = await readProfile(playerId);
@@ -240,6 +252,7 @@ export async function writeProfile(secret: string, input: MultiplayerProfileInpu
     await upstashCommand(["SET", profileKey(playerId), JSON.stringify(profile)]);
   }
   if (!profile.sharePresence) await deletePresence(playerId);
+  if (!profile.shareActivity) await deleteActivity(playerId);
   return profile;
 }
 
@@ -281,19 +294,8 @@ export async function writeActivity(secret: string, input: { speciesCode?: unkno
   const playerId = playerIdFromSecret(secret);
   const profile = await readProfile(playerId);
   if (!profile) throw new Error("Profile is required before sharing activity.");
-  const deleteActivity = async () => {
-    if (localStoreFile()) {
-      await enqueueLocalWrite(async () => {
-        const store = await readLocalStore();
-        delete store.activity[playerId];
-        await writeLocalStore(store);
-      });
-    } else {
-      await upstashCommand(["DEL", activityKey(playerId)]);
-    }
-  };
   if (!profile.shareActivity) {
-    await deleteActivity();
+    await deleteActivity(playerId);
     return undefined;
   }
   const speciesCode = cleanText(input.speciesCode, 24);
@@ -421,7 +423,7 @@ export async function readNearbyPlayers(latitude: number, longitude: number, rad
       .slice(0, boundedLimit)
       .flatMap((presence) => {
         const profile = store.profiles[presence.playerId];
-        const recentCaptures = normalizeActivities(store.activity[presence.playerId]);
+        const recentCaptures = profile?.shareActivity ? normalizeActivities(store.activity[presence.playerId]) : [];
         return profile?.sharePresence ? [{ profile: publicProfile(profile), presence, recentCapture: recentCaptures[0], recentCaptures }] : [];
       });
   }
@@ -438,7 +440,7 @@ export async function readNearbyPlayers(latitude: number, longitude: number, rad
       await upstashCommand(["ZREM", geoKey, playerId]).catch(() => undefined);
       continue;
     }
-    const recentCaptures = await readActivities(playerId);
+    const recentCaptures = profile.shareActivity ? await readActivities(playerId) : [];
     players.push({ profile: publicProfile(profile), presence, recentCapture: recentCaptures[0], recentCaptures });
   }
   return players;

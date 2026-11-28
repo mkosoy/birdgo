@@ -520,7 +520,7 @@ app.get("/api/multiplayer/profile/:playerId", async (request, response) => {
       return;
     }
     const { sharePresence: _sharePresence, shareActivity: _shareActivity, ...visibleProfile } = profile;
-    const recentCaptures = await readActivities(profile.playerId);
+    const recentCaptures = profile.shareActivity ? await readActivities(profile.playerId) : [];
     response.json({ profile: visibleProfile, recentCapture: recentCaptures[0], recentCaptures });
   } catch (error) {
     console.error(error);
