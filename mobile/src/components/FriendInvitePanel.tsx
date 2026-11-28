@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { createMultiplayerInvite, fetchMultiplayerSocial, redeemMultiplayerInvite, type MultiplayerSocialState } from "../api";
 import type { MultiplayerAccountSession } from "../store/accountAuth";
 import { clearPendingInviteCode, loadPendingInviteCode, multiplayerSecret } from "../store/multiplayer";
+import { TrainerAvatar } from "./TrainerAvatar";
 
 function inviteLink(code: string): string {
   const base = Platform.OS === "web" && typeof window !== "undefined"
@@ -28,6 +30,7 @@ export function FriendInvitePanel({ account }: { account: MultiplayerAccountSess
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  const [expandedFriendId, setExpandedFriendId] = useState<string>();
 
   useEffect(() => {
     let cancelled = false;
@@ -91,11 +94,20 @@ export function FriendInvitePanel({ account }: { account: MultiplayerAccountSess
     {inviteCode.trim() ? <Pressable accessibilityRole="button" accessibilityLabel="Redeem invite code" disabled={busy} onPress={() => void redeemInvite()}><Text style={styles.actionText}>Redeem invite</Text></Pressable> : null}
     {notice ? <Text style={styles.notice}>{notice}</Text> : null}
     {error ? <Text style={styles.error}>{error}</Text> : null}
-    {social?.friends.length ? <View style={styles.friendList}>{social.friends.slice(0, 5).map((friend) => <View key={friend.playerId} style={styles.friendRow}>
-      <Text style={styles.friendName} numberOfLines={1}>{friend.displayName ?? "Birder"}</Text>
-      <Text style={styles.friendActivity} numberOfLines={1}>{friend.recentCapture ? `${friend.recentCapture.comName} · ${captureAge(friend.recentCapture.capturedAt)}` : "No recent shared birds"}</Text>
-    </View>)}</View> : <Text style={styles.copy}>No friends yet. Invite someone to bird with you.</Text>}
-    {social?.rewards.includes("flocking-together") ? <Text style={styles.copy}>Reward earned: Flocking Together</Text> : null}
+    {social?.friends.length ? <View style={styles.friendList}>{social.friends.slice(0, 5).map((friend) => {
+      const captures = friend.recentCaptures ?? (friend.recentCapture ? [friend.recentCapture] : []);
+      const expanded = expandedFriendId === friend.playerId;
+      return <View key={friend.playerId} style={styles.friendCard}>
+        <TrainerAvatar profile={{ name: friend.displayName ?? "Birder", avatarColor: friend.avatarColor ?? "#2f8ee8", accentColor: friend.accentColor ?? "#ffffff", accessory: friend.accessory === "none" || friend.accessory === "cap" || friend.accessory === "visor" || friend.accessory === "hood" ? friend.accessory : "cap", avatarImage: friend.avatarImage }} size={42} />
+        <Pressable accessibilityRole="button" accessibilityLabel={`View ${friend.displayName ?? "birder"} profile`} style={styles.friendCopy} onPress={() => setExpandedFriendId((current) => current === friend.playerId ? undefined : friend.playerId)}>
+          <View style={styles.friendHeaderRow}><Text style={styles.friendName} numberOfLines={1}>{friend.displayName ?? "Birder"}</Text><Ionicons name={expanded ? "chevron-up" : "chevron-down"} size={14} color="#68796d" /></View>
+          {friend.bio ? <Text style={styles.friendBio} numberOfLines={expanded ? undefined : 1}>{friend.bio}</Text> : null}
+          <Text style={styles.friendActivity} numberOfLines={expanded ? undefined : 2}>{captures.length ? `Recently saw ${captures.slice(0, expanded ? 3 : 2).map((capture) => capture.comName).join(" · ")}` : "No recent shared birds"}</Text>
+          {expanded ? <View style={styles.captureList}>{captures.slice(0, 3).map((capture) => <Text key={`${capture.speciesCode}:${capture.capturedAt}`} style={styles.captureDetail}>{capture.comName} · {captureAge(capture.capturedAt)} · within about {capture.precisionMeters >= 1000 ? `${(capture.precisionMeters / 1000).toFixed(capture.precisionMeters % 1000 ? 1 : 0)}km` : `${Math.round(capture.precisionMeters)}m`}</Text>)}</View> : null}
+        </Pressable>
+      </View>;
+    })}</View> : <View style={styles.emptyFriends}><Ionicons name="people-outline" size={18} color="#2f7d5b" /><Text style={styles.copy}>No friends yet. Invite someone to bird with you.</Text></View>}
+    {social?.rewards.includes("flocking-together") ? <View style={styles.rewardPill}><Ionicons name="ribbon" size={14} color="#72520c" /><Text style={styles.rewardText}>Flocking Together earned</Text></View> : null}
   </View>;
 }
 
@@ -107,8 +119,16 @@ const styles = StyleSheet.create({
   inviteInput: { minHeight: 42, borderRadius: 10, paddingHorizontal: 11, backgroundColor: "#edf6ef", color: "#173c2b", fontSize: 13 },
   notice: { color: "#2f7d5b", fontSize: 12, fontWeight: "800" },
   error: { color: "#9a3d3d", fontSize: 12, fontWeight: "700" },
-  friendList: { gap: 6 },
-  friendRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  friendList: { gap: 8 },
+  friendCard: { flexDirection: "row", alignItems: "flex-start", gap: 9, borderRadius: 10, padding: 8, backgroundColor: "#f4faf5" },
+  friendCopy: { flex: 1 },
+  friendHeaderRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   friendName: { flex: 1, color: "#173c2b", fontSize: 12, fontWeight: "900" },
-  friendActivity: { flex: 1.4, color: "#52665a", fontSize: 11, textAlign: "right" },
+  friendBio: { color: "#52665a", fontSize: 11, lineHeight: 15, marginTop: 1 },
+  friendActivity: { color: "#2f7d5b", fontSize: 11, lineHeight: 15, fontWeight: "800", marginTop: 3 },
+  captureList: { marginTop: 5, paddingTop: 5, borderTopWidth: 1, borderTopColor: "#dbe9df", gap: 3 },
+  captureDetail: { color: "#52665a", fontSize: 10.5, lineHeight: 14 },
+  emptyFriends: { flexDirection: "row", alignItems: "center", gap: 7, paddingVertical: 3 },
+  rewardPill: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 5, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5, backgroundColor: "#ffe8a6" },
+  rewardText: { color: "#72520c", fontSize: 11, fontWeight: "900" },
 });
