@@ -18,6 +18,7 @@ import { readSyncRecord, syncKeyFromSecret, syncStorageConfigured, writeSyncReco
 import { fetchBirdweatherDetections } from "./birdweather.js";
 import { fetchHuntWeather } from "./weather.js";
 import { fetchChecklistNotes } from "./checklistNotes.js";
+import { multiplayerStorageConfigured, playerIdFromSecret, readActivity, readNearbyPlayers, readProfile, writeActivity, writePresence, writeProfile, validAvatarImage } from "./multiplayer.js";
 
 dotenv.config();
 export const app = express();
@@ -431,6 +432,162 @@ app.put("/api/sync", async (request, response) => {
   } catch (error) {
     console.error(error);
     response.status(502).json({ error: "Cloud sync write failed.", status: 502 });
+  }
+});
+
+
+const MULTIPLAYER_RATE_WINDOW_MS = 60 * 60 * 1000;
+const MULTIPLAYER_RATE_LIMIT = 300;
+const multiplayerRequests = new Map<string, { count: number; resetAt: number }>();
+
+function multiplayerRateLimited(request: Request): boolean {
+  const ip = request.ip || request.socket.remoteAddress || "unknown";
+  const now = Date.now();
+  if (multiplayerRequests.size > 1000) {
+    for (const [key, entry] of multiplayerRequests) {
+      if (entry.resetAt <= now) multiplayerRequests.delete(key);
+    }
+  }
+  const current = multiplayerRequests.get(ip);
+  if (!current || current.resetAt <= now) {
+    multiplayerRequests.set(ip, { count: 1, resetAt: now + MULTIPLAYER_RATE_WINDOW_MS });
+    return false;
+  }
+  current.count += 1;
+  return current.count > MULTIPLAYER_RATE_LIMIT;
+}
+
+function multiplayerSecret(request: Request): string | undefined {
+  return syncSecret(request);
+}
+
+function multiplayerStorageUnavailable(response: Response): boolean {
+  if (multiplayerStorageConfigured()) return false;
+  response.status(503).json({ error: "Multiplayer storage is not configured.", status: 503 });
+  return true;
+}
+
+app.get("/api/multiplayer/status", (_request, response) => {
+  response.json({ enabled: multiplayerStorageConfigured() });
+});
+
+app.put("/api/multiplayer/profile", async (request, response) => {
+  if (multiplayerRateLimited(request)) {
+    response.status(429).json({ error: "Too many multiplayer requests.", status: 429 });
+    return;
+  }
+  const secret = multiplayerSecret(request);
+  if (!secret) {
+    response.status(401).json({ error: "A valid multiplayer key is required.", status: 401 });
+    return;
+  }
+  if (multiplayerStorageUnavailable(response)) return;
+  const avatarImage = (request.body as { avatarImage?: unknown } | undefined)?.avatarImage;
+  if (avatarImage !== undefined && avatarImage !== null && !validAvatarImage(avatarImage)) {
+    response.status(400).json({ error: "avatarImage must be a small JPEG, PNG, or WebP data URL.", status: 400 });
+    return;
+  }
+  try {
+    const profile = await writeProfile(secret, request.body ?? {});
+    response.json({ playerId: playerIdFromSecret(secret), profile });
+  } catch (error) {
+    console.error(error);
+    response.status(502).json({ error: "Unable to save multiplayer profile.", status: 502 });
+  }
+});
+
+app.get("/api/multiplayer/profile/:playerId", async (request, response) => {
+  if (multiplayerRateLimited(request)) {
+    response.status(429).json({ error: "Too many multiplayer requests.", status: 429 });
+    return;
+  }
+  if (multiplayerStorageUnavailable(response)) return;
+  try {
+    const profile = await readProfile(request.params.playerId);
+    if (!profile) {
+      response.status(404).json({ error: "Player not found.", status: 404 });
+      return;
+    }
+    response.json({ profile, recentCapture: await readActivity(profile.playerId) });
+  } catch (error) {
+    console.error(error);
+    response.status(502).json({ error: "Unable to load multiplayer profile.", status: 502 });
+  }
+});
+
+app.put("/api/multiplayer/presence", async (request, response) => {
+  if (multiplayerRateLimited(request)) {
+    response.status(429).json({ error: "Too many multiplayer requests.", status: 429 });
+    return;
+  }
+  const secret = multiplayerSecret(request);
+  if (!secret) {
+    response.status(401).json({ error: "A valid multiplayer key is required.", status: 401 });
+    return;
+  }
+  if (multiplayerStorageUnavailable(response)) return;
+  const body = request.body as { latitude?: unknown; longitude?: unknown; visible?: unknown };
+  const visible = body.visible !== false;
+  const latitude = Number(body.latitude);
+  const longitude = Number(body.longitude);
+  if (visible && (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180)) {
+    response.status(400).json({ error: "Valid latitude and longitude are required.", status: 400 });
+    return;
+  }
+  try {
+    const presence = await writePresence(secret, latitude, longitude, visible);
+    response.json({ presence });
+  } catch (error) {
+    const message = error instanceof Error && error.message.includes("Profile is required") ? "Create a multiplayer profile before sharing presence." : "Unable to update presence.";
+    response.status(message.startsWith("Create") ? 409 : 502).json({ error: message, status: message.startsWith("Create") ? 409 : 502 });
+  }
+});
+
+app.put("/api/multiplayer/activity", async (request, response) => {
+  if (multiplayerRateLimited(request)) {
+    response.status(429).json({ error: "Too many multiplayer requests.", status: 429 });
+    return;
+  }
+  const secret = multiplayerSecret(request);
+  if (!secret) {
+    response.status(401).json({ error: "A valid multiplayer key is required.", status: 401 });
+    return;
+  }
+  if (multiplayerStorageUnavailable(response)) return;
+  try {
+    const activity = await writeActivity(secret, request.body ?? {});
+    response.json({ activity });
+  } catch (error) {
+    const clientError = error instanceof Error && (error.message.includes("Profile is required") || error.message.includes("Valid species"));
+    response.status(clientError ? 400 : 502).json({ error: error instanceof Error ? error.message : "Unable to share activity.", status: clientError ? 400 : 502 });
+  }
+});
+
+app.get("/api/multiplayer/nearby", async (request, response) => {
+  if (multiplayerRateLimited(request)) {
+    response.status(429).json({ error: "Too many multiplayer requests.", status: 429 });
+    return;
+  }
+  const secret = multiplayerSecret(request);
+  if (!secret) {
+    response.status(401).json({ error: "A valid multiplayer key is required.", status: 401 });
+    return;
+  }
+  if (multiplayerStorageUnavailable(response)) return;
+  const latitude = Number(request.query.lat);
+  const longitude = Number(request.query.lng);
+  const radiusKm = Number(request.query.radiusKm ?? 2);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+    response.status(400).json({ error: "Valid lat and lng are required.", status: 400 });
+    return;
+  }
+  try {
+    const requesterId = playerIdFromSecret(secret);
+    const players = (await readNearbyPlayers(latitude, longitude, radiusKm)).filter((player) => player.profile.playerId !== requesterId);
+    response.json({ players });
+  } catch (error) {
+    console.error(error);
+    response.status(502).json({ error: "Unable to load nearby players.", status: 502 });
   }
 });
 
