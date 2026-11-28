@@ -17,8 +17,9 @@ import { useBirds } from "../hooks/useBirds";
 import { useCollection } from "../hooks/useCollection";
 import { useWeather } from "../hooks/useWeather";
 import { useTrainerProfile } from "../hooks/useTrainerProfile";
+import { heartbeatMultiplayerPresence, loadNearbyPlayers } from "../utils/multiplayerShare";
 import { claimDailyBonusXp, hasDailyBonus } from "../store/collection";
-import type { Coordinates, EbirdObservation, SeenSpecies } from "../types";
+import type { Coordinates, EbirdObservation, NearbyPlayer, SeenSpecies } from "../types";
 import { observationTimeMs } from "../utils/observationTime";
 import { RARITY_ORDER, rarityForSpecies, speciesKeyAliases } from "../utils/progression";
 import { buildBirdwalkPlan, xpForBirdwalk, type BirdwalkState, type BirdwalkStop } from "../utils/birdwalk";
@@ -110,6 +111,7 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
   const { birds, notable, loading, error, loadedArea, refresh } = useBirds(center.latitude, center.longitude);
   const weather = useWeather(location);
   const { trainer, refresh: refreshTrainer } = useTrainerProfile();
+  const [nearbyPlayers, setNearbyPlayers] = useState<NearbyPlayer[]>([]);
   const { saveSeen, captures, skyfriends, saveSkyfriend, refresh: refreshCollection } = useCollection();
   const collectingSkyfriends = useRef(new Set<string>());
   const [spawnSpeciesAssignments, setSpawnSpeciesAssignments] = useState<Record<string, string[]> | null>(null);
@@ -442,6 +444,19 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
     [birds, location, skyfriendSpawns, collectedSkyfriendIds, activeTrackTarget, fledSkyfriends],
   );
   const mapBirds = useMemo(() => [...birds, ...activeSkyfriendSpawns], [birds, activeSkyfriendSpawns]);
+  const multiplayerMapPlayers = useMemo(() => nearbyPlayers.map((player) => ({
+    id: player.profile.playerId,
+    latitude: player.presence.latitude,
+    longitude: player.presence.longitude,
+    displayName: player.profile.displayName,
+    avatarColor: player.profile.avatarColor,
+    accentColor: player.profile.accentColor,
+    accessory: player.profile.accessory,
+    avatarImage: player.profile.avatarImage,
+    precisionMeters: player.presence.precisionMeters,
+    lastSeenAt: player.presence.lastSeenAt,
+    recentCapture: player.recentCapture,
+  })), [nearbyPlayers]);
   const birdwalkPlan = useMemo(() => buildBirdwalkPlan(location, mapBirds, captureCounts), [location, mapBirds, captureCounts]);
 
   const startBirdwalk = () => {
@@ -730,6 +745,23 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
     };
   }, [locationRetry]);
 
+  const multiplayerLocationKey = `${location.latitude.toFixed(3)}:${location.longitude.toFixed(3)}`;
+  useEffect(() => {
+    let cancelled = false;
+    const updateMultiplayer = async () => {
+      if (!hasRealLocation.current) return;
+      await heartbeatMultiplayerPresence(location, trainer);
+      const players = await loadNearbyPlayers(location);
+      if (!cancelled) setNearbyPlayers(players);
+    };
+    void updateMultiplayer();
+    const interval = setInterval(() => void updateMultiplayer(), 45_000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [multiplayerLocationKey, trainer]);
+
   useEffect(() => {
     if (Platform.OS === "web" || !firstPerson) {
       setHeading(undefined);
@@ -805,6 +837,7 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
         userLocation={location}
         safeArea={insets}
         birds={mapBirds}
+        players={multiplayerMapPlayers}
         captureCounts={captureCounts}
         loading={loading}
         weather={weather}

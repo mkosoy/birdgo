@@ -40,7 +40,7 @@ function relativeTime(date?: string, longitude?: number, latitude?: number): str
   return hours < 1 ? "now" : hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
 
-export function BirdMap({ center, userLocation, birds, captureCounts, mode, firstPerson, heading, weather, trainer, recenterRequest, overviewRequest, nearestRequest, trackRequest, stopTrackRequest, closePopupRequest, safeArea, loading, onCapture, onDirections, onAbout, onPopupChange, onToastChange, onNearbyStateChange, onFollowChange, onTrackingChange, onHotspotArrived, onRegionChange }: BirdMapProps) {
+export function BirdMap({ center, userLocation, birds, players, captureCounts, mode, firstPerson, heading, weather, trainer, recenterRequest, overviewRequest, nearestRequest, trackRequest, stopTrackRequest, closePopupRequest, safeArea, loading, onCapture, onDirections, onAbout, onPopupChange, onToastChange, onNearbyStateChange, onFollowChange, onTrackingChange, onHotspotArrived, onRegionChange }: BirdMapProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const lastRecenterRef = useRef(0);
   const lastFirstPersonRef = useRef(firstPerson);
@@ -79,12 +79,13 @@ export function BirdMap({ center, userLocation, birds, captureCounts, mode, firs
     loading,
     weather,
     trainer,
+    players,
     userLocation,
     heading,
     firstPerson,
     safeArea,
     markers,
-  }), [markers, center, firstPerson, heading, safeArea, userLocation, weather, trainer, loading]);
+  }), [markers, players, center, firstPerson, heading, safeArea, userLocation, weather, trainer, loading]);
   const dataRef = useRef<typeof data | null>(null);
   useEffect(() => {
     dataRef.current = data;

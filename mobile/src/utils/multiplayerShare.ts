@@ -4,6 +4,8 @@ import type { CaptureRecord, Coordinates, NearbyPlayer, TrainerProfile } from ".
 
 const PRESENCE_PRECISION_METERS = 250;
 const ACTIVITY_PRECISION_METERS = 1000;
+let lastProfileSyncKey: string | undefined;
+let lastProfileSyncAt = 0;
 
 function coarseCoordinate(value: number, precisionMeters: number): number {
   const degrees = precisionMeters / 111_320;
@@ -13,6 +15,8 @@ function coarseCoordinate(value: number, precisionMeters: number): number {
 export async function syncMultiplayerProfile(trainer: TrainerProfile, settings?: MultiplayerSettings): Promise<boolean> {
   try {
     const current = settings ?? await loadMultiplayerSettings();
+    const syncKey = JSON.stringify([trainer.name, trainer.avatarColor, trainer.accentColor, trainer.accessory, trainer.avatarImage?.length ?? 0, current.sharePresence, current.shareActivity]);
+    if (syncKey === lastProfileSyncKey && Date.now() - lastProfileSyncAt < 10 * 60 * 1000) return true;
     const secret = await multiplayerSecret();
     await saveMultiplayerProfile(secret, {
       displayName: trainer.name,
@@ -23,6 +27,8 @@ export async function syncMultiplayerProfile(trainer: TrainerProfile, settings?:
       sharePresence: current.sharePresence,
       shareActivity: current.shareActivity,
     });
+    lastProfileSyncKey = syncKey;
+    lastProfileSyncAt = Date.now();
     return true;
   } catch {
     return false;
