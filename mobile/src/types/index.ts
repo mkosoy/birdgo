@@ -6,6 +6,7 @@ export interface TrainerProfile {
   accentColor: string;
   accessory: TrainerAccessory;
   avatarImage?: string;
+  bio?: string;
 }
 
 export interface MultiplayerProfile {

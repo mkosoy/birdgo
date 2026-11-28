@@ -28,6 +28,7 @@ export function NearbyPlayersModal({ players, onClose }: { players: NearbyPlayer
               <TrainerAvatar profile={{ name: player.profile.displayName, avatarColor: player.profile.avatarColor, accentColor: player.profile.accentColor, accessory: player.profile.accessory, avatarImage: player.profile.avatarImage }} size={48} />
               <View style={styles.playerCopy}>
                 <Text style={styles.playerName}>{player.profile.displayName}</Text>
+                {player.profile.bio ? <Text style={styles.playerBio} numberOfLines={2}>{player.profile.bio}</Text> : null}
                 <Text style={styles.playerMeta}>{minutesAgo(player.presence.lastSeenAt)} · within about {Math.round(player.presence.precisionMeters)}m</Text>
                 {captures.length ? <Text style={styles.playerBirds} numberOfLines={2}>Recently saw {captures.slice(0, 3).map((capture) => capture.comName).join(" · ")}</Text> : <Text style={styles.playerMeta}>No shared birds yet</Text>}
               </View>
@@ -50,6 +51,7 @@ const styles = StyleSheet.create({
   playerRow: { flexDirection: "row", gap: 12, paddingVertical: 12, borderTopWidth: 1, borderTopColor: "#dce8de", alignItems: "center" },
   playerCopy: { flex: 1 },
   playerName: { color: "#173c2b", fontWeight: "900", fontSize: 15 },
+  playerBio: { color: "#40584a", fontSize: 12, lineHeight: 16, marginTop: 2 },
   playerMeta: { color: "#68796d", fontSize: 12, marginTop: 2 },
   playerBirds: { color: "#2f7d5b", fontWeight: "800", fontSize: 12, marginTop: 5, lineHeight: 17 },
 });

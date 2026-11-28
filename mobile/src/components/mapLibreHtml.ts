@@ -694,6 +694,7 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
         var lastSeen = player.lastSeenAt ? new Date(player.lastSeenAt) : null;
         var minutes = lastSeen && !isNaN(lastSeen.getTime()) ? Math.max(0, Math.round((Date.now() - lastSeen.getTime()) / 60000)) : null;
         return '<div class="player-popup"><div class="player-popup-name">' + escapeHtml(player.displayName || 'Birder') + '</div>'
+          + (player.bio ? '<div class="player-popup-copy">' + escapeHtml(player.bio) + '</div>' : '')
           + '<div class="player-popup-copy">Birding nearby' + (minutes != null ? ' · active ' + (minutes < 1 ? 'now' : minutes + 'm ago') : '') + '</div>'
           + '<div class="player-popup-copy">Approximate area only — rounded to about ' + Math.round(player.precisionMeters || 250) + 'm.</div>'
           + ((player.recentCaptures || (capture ? [capture] : [])).slice(0, 3).map(function (entry, captureIndex) { return '<div class="player-popup-bird">' + (captureIndex === 0 ? 'Recently saw ' : 'Also saw ') + escapeHtml(entry.comName || 'a bird') + ' nearby</div>'; }).join(''))

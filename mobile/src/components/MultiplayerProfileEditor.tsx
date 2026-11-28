@@ -1,5 +1,5 @@
 import { createElement, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import type { TrainerProfile } from "../types";
@@ -134,6 +134,16 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       </Pressable>}
       {profile.avatarImage ? <Pressable accessibilityRole="button" style={styles.removeButton} onPress={() => onProfileChange({ ...profile, avatarImage: undefined })}><Text style={styles.removeText}>Remove</Text></Pressable> : null}
     </View>
+    <TextInput
+      value={profile.bio ?? ""}
+      onChangeText={(bio) => onProfileChange({ ...profile, bio: bio.slice(0, 120) })}
+      maxLength={120}
+      multiline
+      numberOfLines={3}
+      placeholder="What birds are you hoping to find?"
+      placeholderTextColor="#789086"
+      style={styles.bioInput}
+    />
     {error ? <Text style={styles.error}>{error}</Text> : null}
     {available === false ? <Text style={styles.error}>Multiplayer server is unavailable right now; edits will be kept locally.</Text> : null}
     <View style={styles.toggleRow}>
@@ -156,6 +166,7 @@ const styles = StyleSheet.create({
   photoButtonText: { color: "#fff", fontWeight: "900" },
   removeButton: { minHeight: 42, paddingHorizontal: 12, alignItems: "center", justifyContent: "center" },
   removeText: { color: "#9a3d3d", fontWeight: "800" },
+  bioInput: { minHeight: 68, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, backgroundColor: "#ffffff", color: "#173c2b", fontSize: 13, textAlignVertical: "top" },
   error: { color: "#9a3d3d", fontSize: 12, fontWeight: "700" },
   toggleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   toggleCopy: { flex: 1 },
