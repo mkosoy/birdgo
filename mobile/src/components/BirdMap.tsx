@@ -59,6 +59,7 @@ export interface MultiplayerMapPlayer {
   precisionMeters: number;
   lastSeenAt: string;
   recentCapture?: MultiplayerCaptureActivity;
+  recentCaptures?: MultiplayerCaptureActivity[];
 }
 
 export interface LeafletMarker {

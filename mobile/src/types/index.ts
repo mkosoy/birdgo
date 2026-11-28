@@ -43,6 +43,7 @@ export interface NearbyPlayer {
   profile: Omit<MultiplayerProfile, "sharePresence" | "shareActivity">;
   presence: MultiplayerPresence;
   recentCapture?: MultiplayerCaptureActivity;
+  recentCaptures?: MultiplayerCaptureActivity[];
 }
 
 export type WeatherCondition = "clear" | "cloudy" | "rain" | "snow" | "fog" | "storm";

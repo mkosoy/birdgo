@@ -692,7 +692,7 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
         return '<div class="player-popup"><div class="player-popup-name">' + escapeHtml(player.displayName || 'Birder') + '</div>'
           + '<div class="player-popup-copy">Birding nearby' + (minutes != null ? ' · active ' + (minutes < 1 ? 'now' : minutes + 'm ago') : '') + '</div>'
           + '<div class="player-popup-copy">Approximate area only — rounded to about ' + Math.round(player.precisionMeters || 250) + 'm.</div>'
-          + (capture ? '<div class="player-popup-bird">Recently saw ' + escapeHtml(capture.comName || 'a bird') + ' nearby</div>' : '')
+          + ((player.recentCaptures || (capture ? [capture] : [])).slice(0, 3).map(function (entry, captureIndex) { return '<div class="player-popup-bird">' + (captureIndex === 0 ? 'Recently saw ' : 'Also saw ') + escapeHtml(entry.comName || 'a bird') + ' nearby</div>'; }).join(''))
           + '</div>';
       }
       function playerOffset(player, index) {
@@ -713,7 +713,7 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
       }
       function renderPlayers(players) {
         var list = Array.isArray(players) ? players : [];
-        var signature = JSON.stringify(list.map(function (player) { return [player.id, player.latitude, player.longitude, player.displayName, player.avatarImage ? 1 : 0, player.recentCapture && player.recentCapture.capturedAt]; }));
+        var signature = JSON.stringify(list.map(function (player) { return [player.id, player.latitude, player.longitude, player.displayName, player.avatarImage ? 1 : 0, player.recentCaptures && player.recentCaptures[0] && player.recentCaptures[0].capturedAt]; }));
         if (signature === lastPlayerRenderSignature) return;
         lastPlayerRenderSignature = signature;
         playerMarkers.forEach(function (marker) { marker.remove(); });

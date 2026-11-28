@@ -18,7 +18,7 @@ import { readSyncRecord, syncKeyFromSecret, syncStorageConfigured, writeSyncReco
 import { fetchBirdweatherDetections } from "./birdweather.js";
 import { fetchHuntWeather } from "./weather.js";
 import { fetchChecklistNotes } from "./checklistNotes.js";
-import { multiplayerStorageConfigured, playerIdFromSecret, readActivity, readNearbyPlayers, readProfile, writeActivity, writePresence, writeProfile, validAvatarImage } from "./multiplayer.js";
+import { multiplayerStorageConfigured, playerIdFromSecret, readActivities, readNearbyPlayers, readProfile, writeActivity, writePresence, writeProfile, validAvatarImage } from "./multiplayer.js";
 
 dotenv.config();
 export const app = express();
@@ -508,7 +508,8 @@ app.get("/api/multiplayer/profile/:playerId", async (request, response) => {
       response.status(404).json({ error: "Player not found.", status: 404 });
       return;
     }
-    response.json({ profile, recentCapture: await readActivity(profile.playerId) });
+    const recentCaptures = await readActivities(profile.playerId);
+    response.json({ profile, recentCapture: recentCaptures[0], recentCaptures });
   } catch (error) {
     console.error(error);
     response.status(502).json({ error: "Unable to load multiplayer profile.", status: 502 });

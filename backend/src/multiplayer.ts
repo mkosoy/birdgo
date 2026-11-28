@@ -36,12 +36,13 @@ export interface NearbyPlayer {
   profile: Omit<MultiplayerProfile, "sharePresence" | "shareActivity">;
   presence: MultiplayerPresence;
   recentCapture?: MultiplayerCaptureActivity;
+  recentCaptures?: MultiplayerCaptureActivity[];
 }
 
 interface MultiplayerLocalStore {
   profiles: Record<string, MultiplayerProfile>;
   presence: Record<string, MultiplayerPresence>;
-  activity: Record<string, MultiplayerCaptureActivity>;
+  activity: Record<string, MultiplayerCaptureActivity | MultiplayerCaptureActivity[]>;
 }
 
 export interface MultiplayerProfileInput {
@@ -260,6 +261,11 @@ export async function writePresence(secret: string, latitude: number, longitude:
   return presence;
 }
 
+function normalizeActivities(value: MultiplayerCaptureActivity | MultiplayerCaptureActivity[] | undefined): MultiplayerCaptureActivity[] {
+  if (Array.isArray(value)) return value.filter((entry) => entry && typeof entry.comName === "string").slice(0, 5);
+  return value && typeof value.comName === "string" ? [value] : [];
+}
+
 export async function writeActivity(secret: string, input: { speciesCode?: unknown; comName?: unknown; sciName?: unknown; capturedAt?: unknown; latitude?: unknown; longitude?: unknown }): Promise<MultiplayerCaptureActivity | undefined> {
   const playerId = playerIdFromSecret(secret);
   const profile = await readProfile(playerId);
@@ -299,18 +305,23 @@ export async function writeActivity(secret: string, input: { speciesCode?: unkno
   if (localStoreFile()) {
     await enqueueLocalWrite(async () => {
       const store = await readLocalStore();
-      store.activity[playerId] = activity;
+      store.activity[playerId] = [activity, ...normalizeActivities(store.activity[playerId])].slice(0, 5);
       await writeLocalStore(store);
     });
     return activity;
   }
-  await upstashCommand(["SET", activityKey(playerId), JSON.stringify(activity)]);
+  const existing = normalizeActivities(parseJson<MultiplayerCaptureActivity | MultiplayerCaptureActivity[]>(await upstashCommand<string | null>(["GET", activityKey(playerId)])));
+  await upstashCommand(["SET", activityKey(playerId), JSON.stringify([activity, ...existing].slice(0, 5))]);
   return activity;
 }
 
+export async function readActivities(playerId: string): Promise<MultiplayerCaptureActivity[]> {
+  if (localStoreFile()) return normalizeActivities((await readLocalStore()).activity[playerId]);
+  return normalizeActivities(parseJson<MultiplayerCaptureActivity | MultiplayerCaptureActivity[]>(await upstashCommand<string | null>(["GET", activityKey(playerId)])));
+}
+
 export async function readActivity(playerId: string): Promise<MultiplayerCaptureActivity | undefined> {
-  if (localStoreFile()) return (await readLocalStore()).activity[playerId];
-  return parseJson<MultiplayerCaptureActivity>(await upstashCommand<string | null>(["GET", activityKey(playerId)]));
+  return (await readActivities(playerId))[0];
 }
 
 function distanceSqKm(latitude: number, longitude: number, presence: MultiplayerPresence): number {
@@ -331,7 +342,8 @@ export async function readNearbyPlayers(latitude: number, longitude: number, rad
       .slice(0, boundedLimit)
       .flatMap((presence) => {
         const profile = store.profiles[presence.playerId];
-        return profile ? [{ profile: publicProfile(profile), presence, recentCapture: store.activity[presence.playerId] }] : [];
+        const recentCaptures = normalizeActivities(store.activity[presence.playerId]);
+        return profile ? [{ profile: publicProfile(profile), presence, recentCapture: recentCaptures[0], recentCaptures }] : [];
       });
   }
   const members = await upstashCommand<string[]>(["GEOSEARCH", geoKey, "FROMLONLAT", longitude, latitude, "BYRADIUS", boundedRadius, "km", "ASC", "COUNT", boundedLimit]);
@@ -344,7 +356,8 @@ export async function readNearbyPlayers(latitude: number, longitude: number, rad
     }
     const profile = await readProfile(playerId);
     if (!profile) continue;
-    players.push({ profile: publicProfile(profile), presence, recentCapture: await readActivity(playerId) });
+    const recentCaptures = await readActivities(playerId);
+    players.push({ profile: publicProfile(profile), presence, recentCapture: recentCaptures[0], recentCaptures });
   }
   return players;
 }

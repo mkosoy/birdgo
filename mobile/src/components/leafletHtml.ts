@@ -249,7 +249,7 @@ ${speciesAudioScript()}
         return '<div class="player-popup"><div class="player-popup-name">' + escapeHtml(player.displayName || 'Birder') + '</div>'
           + '<div class="player-popup-copy">Birding nearby' + (minutes != null ? ' · active ' + (minutes < 1 ? 'now' : minutes + 'm ago') : '') + '</div>'
           + '<div class="player-popup-copy">Approximate area only — rounded to about ' + Math.round(player.precisionMeters || 250) + 'm.</div>'
-          + (capture ? '<div class="player-popup-bird">Recently saw ' + escapeHtml(capture.comName || 'a bird') + ' nearby</div>' : '')
+          + ((player.recentCaptures || (capture ? [capture] : [])).slice(0, 3).map(function (entry, captureIndex) { return '<div class="player-popup-bird">' + (captureIndex === 0 ? 'Recently saw ' : 'Also saw ') + escapeHtml(entry.comName || 'a bird') + ' nearby</div>'; }).join(''))
           + '</div>';
       }
       function playerOffset(player, index) {
