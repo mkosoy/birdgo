@@ -162,6 +162,33 @@ export function linkMultiplayerAccount(credentials: MultiplayerCredentials): Pro
   return multiplayerRequest("/api/multiplayer/auth/link", credentials, {}, "POST");
 }
 
+export interface MultiplayerInvite {
+  code: string;
+  inviterPlayerId: string;
+  status: "pending" | "redeemed" | "rewarded" | "expired";
+  redeemedByPlayerId?: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface MultiplayerSocialState {
+  friends: MultiplayerBlockedPlayer[];
+  rewards: string[];
+  pendingInvite?: MultiplayerInvite;
+}
+
+export function createMultiplayerInvite(credentials: MultiplayerCredentials): Promise<{ invite: MultiplayerInvite }> {
+  return multiplayerRequest("/api/multiplayer/invites", credentials, {}, "POST");
+}
+
+export function redeemMultiplayerInvite(credentials: MultiplayerCredentials, code: string): Promise<{ invite: MultiplayerInvite }> {
+  return multiplayerRequest("/api/multiplayer/invites/redeem", credentials, { code }, "POST");
+}
+
+export function fetchMultiplayerSocial(credentials: MultiplayerCredentials): Promise<MultiplayerSocialState> {
+  return multiplayerRequest("/api/multiplayer/social", credentials);
+}
+
 export function fetchChecklistNotes(subId: string, speciesCode: string): Promise<ChecklistNotes> {
   return request(`/api/checklist-notes?subId=${encodeURIComponent(subId)}&speciesCode=${encodeURIComponent(speciesCode)}`);
 }

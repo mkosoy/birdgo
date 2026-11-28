@@ -5,7 +5,8 @@ import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import type { TrainerProfile } from "../types";
 import type { MultiplayerSettings } from "../store/multiplayer";
-import { fetchMultiplayerBlocks, fetchMultiplayerStatus, setMultiplayerBlock, type MultiplayerBlockedPlayer } from "../api";
+import { createMultiplayerInvite, fetchMultiplayerBlocks, fetchMultiplayerSocial, fetchMultiplayerStatus, redeemMultiplayerInvite, setMultiplayerBlock, type MultiplayerBlockedPlayer, type MultiplayerSocialState } from "../api";
+import * as Clipboard from "expo-clipboard";
 import { multiplayerSecret } from "../store/multiplayer";
 import { accountSignInConfigured, initializeMultiplayerAccount, signInWithProvider, signOutMultiplayerAccount } from "../utils/accountAuth";
 
@@ -53,14 +54,17 @@ function pickWebImage(): Promise<string | undefined> {
 export function MultiplayerProfileEditor({ profile, settings, onProfileChange, onSettingsChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   const [available, setAvailable] = useState<boolean>();
   const [blockedPlayers, setBlockedPlayers] = useState<MultiplayerBlockedPlayer[]>([]);
   const [account, setAccount] = useState<MultiplayerAccountSession>();
   const [accountBusy, setAccountBusy] = useState(false);
+  const [social, setSocial] = useState<MultiplayerSocialState>();
+  const [inviteCode, setInviteCode] = useState("");
 
   useEffect(() => {
     let cancelled = false;
-    void initializeMultiplayerAccount().then((session) => { if (!cancelled && session) setAccount(session); }).catch(() => undefined);
+    void initializeMultiplayerAccount().then(async (session) => { if (!cancelled && session) { setAccount(session); const secret=await multiplayerSecret(); fetchMultiplayerSocial({secret,accessToken:session.accessToken}).then((next)=>{if(!cancelled)setSocial(next)}).catch(()=>undefined); } }).catch(() => undefined);
     void fetchMultiplayerStatus()
       .then(async (status) => {
         if (cancelled) return;
@@ -132,6 +136,32 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     }
   };
 
+  const inviteFriend = async () => {
+    if (!account) { setError("Sign in before inviting friends."); return; }
+    setAccountBusy(true);
+    try {
+      const secret = await multiplayerSecret();
+      const result = await createMultiplayerInvite({ secret, accessToken: account.accessToken });
+      await Clipboard.setStringAsync(result.invite.code);
+      setSocial((current) => ({ friends: current?.friends ?? [], rewards: current?.rewards ?? [], pendingInvite: result.invite }));
+      setNotice("Invite code copied. Your friend can redeem it after signing in.");
+    } catch (inviteError) { setError(inviteError instanceof Error ? inviteError.message : "Could not create invite."); }
+    finally { setAccountBusy(false); }
+  };
+
+  const redeemInvite = async () => {
+    if (!account || !inviteCode.trim()) return;
+    setAccountBusy(true);
+    try {
+      const secret = await multiplayerSecret();
+      await redeemMultiplayerInvite({ secret, accessToken: account.accessToken }, inviteCode.trim());
+      setInviteCode("");
+      setSocial(await fetchMultiplayerSocial({ secret, accessToken: account.accessToken }));
+      setNotice("Friend added. Rewards unlock after their first shared capture.");
+    } catch (inviteError) { setError(inviteError instanceof Error ? inviteError.message : "Could not redeem invite."); }
+    finally { setAccountBusy(false); }
+  };
+
   const signOut = async () => {
     setAccountBusy(true);
     await signOutMultiplayerAccount().catch(() => undefined);
@@ -165,6 +195,14 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
         </View> : <Text style={styles.accountUnavailable}>Account sign-in is not configured in this build yet.</Text>}
       </>}
     </View>
+    {account ? <View style={styles.accountCard}>
+      <Text style={styles.accountTitle}>Friends & rewards</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel="Copy friend invite code" disabled={accountBusy} onPress={() => void inviteFriend()}><Text style={styles.unblockText}>{social?.pendingInvite ? `Copy invite ${social.pendingInvite.code}` : "Invite a friend"}</Text></Pressable>
+      <TextInput value={inviteCode} onChangeText={setInviteCode} placeholder="Redeem invite code" placeholderTextColor="#789086" style={styles.inviteInput} autoCapitalize="none" />
+      {inviteCode.trim() ? <Pressable accessibilityRole="button" accessibilityLabel="Redeem invite code" disabled={accountBusy} onPress={() => void redeemInvite()}><Text style={styles.unblockText}>Redeem invite</Text></Pressable> : null}
+      {social?.friends.length ? <Text style={styles.accountCopy}>{social.friends.length} friend{social.friends.length === 1 ? "" : "s"}: {social.friends.slice(0,3).map((friend)=>friend.displayName ?? "Birder").join(", ")}</Text> : null}
+      {social?.rewards.includes("flocking-together") ? <Text style={styles.accountCopy}>Reward earned: Flocking Together</Text> : null}
+    </View> : null}
     <View style={styles.photoRow}>
       {Platform.OS === "web" ? createElement("input", {
         type: "file",
@@ -207,6 +245,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       placeholderTextColor="#789086"
       style={styles.bioInput}
     />
+    {notice ? <Text style={styles.notice}>{notice}</Text> : null}
     {error ? <Text style={styles.error}>{error}</Text> : null}
     {available === false ? <Text style={styles.error}>Multiplayer server is unavailable right now; edits will be kept locally.</Text> : null}
     <View style={styles.toggleRow}>
@@ -238,6 +277,8 @@ const styles = StyleSheet.create({
   removeText: { color: "#9a3d3d", fontWeight: "800" },
   bioInput: { minHeight: 68, borderRadius: 10, paddingHorizontal: 11, paddingVertical: 9, backgroundColor: "#ffffff", color: "#173c2b", fontSize: 13, textAlignVertical: "top" },
   error: { color: "#9a3d3d", fontSize: 12, fontWeight: "700" },
+  notice: { color: "#2f7d5b", fontSize: 12, fontWeight: "800" },
+  inviteInput: { minHeight: 42, borderRadius: 10, paddingHorizontal: 11, backgroundColor: "#edf6ef", color: "#173c2b", fontSize: 13 },
   accountCard: { borderRadius: 12, padding: 11, backgroundColor: "#ffffff", gap: 7 },
   accountTitle: { color: "#173c2b", fontWeight: "900", fontSize: 13 },
   accountCopy: { color: "#52665a", fontSize: 12, lineHeight: 17 },
