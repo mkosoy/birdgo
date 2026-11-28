@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
 import { activateMultiplayerInvite, fetchMultiplayerAccount, linkMultiplayerAccount } from "../api";
-import { loadMultiplayerSettings, multiplayerSecret, saveMultiplayerSettings } from "../store/multiplayer";
+import { loadMultiplayerSettings, multiplayerSecret, resetMultiplayerSecret, saveMultiplayerSettings } from "../store/multiplayer";
 import { saveTrainerProfile } from "../store/trainer";
 import { clearMultiplayerAccountSession, loadMultiplayerAccountSession, saveMultiplayerAccountSession, type MultiplayerAccountSession } from "../store/accountAuth";
 import { supabaseAuthConfigured, supabaseClient } from "./supabaseClient";
@@ -152,4 +152,5 @@ export async function getLinkedMultiplayerAccessToken(): Promise<string | undefi
 export async function signOutMultiplayerAccount(): Promise<void> {
   if (supabaseAuthConfigured()) await supabaseClient().auth.signOut().catch(() => undefined);
   await clearMultiplayerAccountSession();
+  await resetMultiplayerSecret().catch(() => undefined);
 }

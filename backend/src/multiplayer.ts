@@ -784,6 +784,60 @@ export async function writeActivity(secret: string, input: { speciesCode?: unkno
   return writeActivityForPlayer(playerIdFromSecret(secret), input);
 }
 
+
+export async function deleteMultiplayerAccountData(authUserId: string, playerId: string): Promise<void> {
+  const normalizedAuthUserId = authUserId.toLowerCase();
+  if (localStoreFile()) {
+    await enqueueLocalWrite(async () => {
+      const store = await readLocalStore();
+      const linkedLegacyIds = Object.entries(store.accountLinks)
+        .filter(([, link]) => link.authUserId === normalizedAuthUserId || link.playerId === playerId)
+        .map(([legacyPlayerId]) => legacyPlayerId);
+      const deletedIds = new Set([playerId, ...linkedLegacyIds]);
+      for (const id of deletedIds) {
+        delete store.profiles[id];
+        delete store.presence[id];
+        delete store.activity[id];
+        delete store.blocks[id];
+        delete store.blockedBy[id];
+        delete store.friendships[id];
+        delete store.rewards[id];
+      }
+      for (const [id, targets] of Object.entries(store.blocks)) store.blocks[id] = targets.filter((target) => !deletedIds.has(target));
+      for (const [id, targets] of Object.entries(store.blockedBy)) store.blockedBy[id] = targets.filter((target) => !deletedIds.has(target));
+      for (const [id, friends] of Object.entries(store.friendships)) store.friendships[id] = friends.filter((friend) => !deletedIds.has(friend));
+      for (const [code, invite] of Object.entries(store.invites)) {
+        if (deletedIds.has(invite.inviterPlayerId) || (invite.redeemedByPlayerId && deletedIds.has(invite.redeemedByPlayerId))) delete store.invites[code];
+      }
+      for (const legacyPlayerId of linkedLegacyIds) delete store.accountLinks[legacyPlayerId];
+      delete store.accounts[normalizedAuthUserId];
+      await writeLocalStore(store);
+    });
+    return;
+  }
+  if (!useSupabase()) throw new Error("Account deletion requires durable multiplayer storage.");
+  const { data: links, error: linksError } = await supabase().from("birdgo_account_links").select("legacy_player_id").eq("auth_user_id", normalizedAuthUserId);
+  supabaseError(linksError);
+  const ids = [playerId, ...(links ?? []).map((row) => String(row.legacy_player_id))];
+  for (const table of ["birdgo_invites", "birdgo_friendships", "birdgo_rewards", "birdgo_blocks", "birdgo_activity", "birdgo_presence"] as const) {
+    const column = table === "birdgo_invites" ? "inviter_player_id" : table === "birdgo_friendships" ? "player_id" : table === "birdgo_rewards" ? "player_id" : table === "birdgo_blocks" ? "blocker_id" : "player_id";
+    const { error } = await supabase().from(table).delete().in(column, ids);
+    supabaseError(error);
+  }
+  const { error: redeemedError } = await supabase().from("birdgo_invites").delete().in("redeemed_by_player_id", ids);
+  supabaseError(redeemedError);
+  const { error: reverseFriendError } = await supabase().from("birdgo_friendships").delete().in("friend_player_id", ids);
+  supabaseError(reverseFriendError);
+  const { error: reverseBlockError } = await supabase().from("birdgo_blocks").delete().in("blocked_id", ids);
+  supabaseError(reverseBlockError);
+  const { error: accountLinksError } = await supabase().from("birdgo_account_links").delete().eq("auth_user_id", normalizedAuthUserId);
+  supabaseError(accountLinksError);
+  const { error: accountError } = await supabase().from("birdgo_accounts").delete().eq("auth_user_id", normalizedAuthUserId);
+  supabaseError(accountError);
+  const { error: profileError } = await supabase().from("birdgo_profiles").delete().in("player_id", ids);
+  supabaseError(profileError);
+}
+
 export async function migrateGuestProfile(secret: string, authUserId: string, email?: string): Promise<{ account: MultiplayerAccount; profile: MultiplayerProfile; migratedGuest: boolean }> {
   const account = await writeAccount(authUserId, email);
   const targetPlayerId = account.playerId;

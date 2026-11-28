@@ -5,7 +5,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import type { TrainerProfile } from "../types";
 import type { MultiplayerSettings } from "../store/multiplayer";
-import { createMultiplayerInvite, fetchMultiplayerBlocks, fetchMultiplayerSocial, fetchMultiplayerStatus, redeemMultiplayerInvite, setMultiplayerBlock, type MultiplayerBlockedPlayer, type MultiplayerSocialState } from "../api";
+import { createMultiplayerInvite, deleteMultiplayerAccount, fetchMultiplayerBlocks, fetchMultiplayerSocial, fetchMultiplayerStatus, redeemMultiplayerInvite, setMultiplayerBlock, type MultiplayerBlockedPlayer, type MultiplayerSocialState } from "../api";
 import * as Clipboard from "expo-clipboard";
 import { clearPendingInviteCode, loadMultiplayerSettings, loadPendingInviteCode, multiplayerSecret } from "../store/multiplayer";
 import { loadTrainerProfile } from "../store/trainer";
@@ -69,6 +69,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
   const [accountBusy, setAccountBusy] = useState(false);
   const [social, setSocial] = useState<MultiplayerSocialState>();
   const [inviteCode, setInviteCode] = useState("");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -160,6 +161,31 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     }
   };
 
+  const deleteAccount = async () => {
+    if (!account) return;
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
+      setError("Tap again to permanently delete your multiplayer account, profile, friends, invites, and shared activity.");
+      return;
+    }
+    setAccountBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const secret = await multiplayerSecret();
+      await deleteMultiplayerAccount({ secret, accessToken: account.accessToken });
+      await signOutMultiplayerAccount();
+      setAccount(undefined);
+      setSocial(undefined);
+      setConfirmingDelete(false);
+      setNotice("Multiplayer account deleted. Your local bird collection stays on this device.");
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Could not delete account right now.");
+    } finally {
+      setAccountBusy(false);
+    }
+  };
+
   const inviteFriend = async () => {
     if (!account) { setError("Sign in before inviting friends."); return; }
     setAccountBusy(true);
@@ -216,7 +242,10 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       <Text style={styles.accountTitle}>Account</Text>
       {account ? <>
         <Text style={styles.accountCopy}>Signed in{account.email ? ` as ${account.email}` : ""}. Your birder profile is saved to this account.</Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Sign out of BirdGo account" disabled={accountBusy} onPress={() => void signOut()}><Text style={styles.signOutText}>{accountBusy ? "Working…" : "Sign out"}</Text></Pressable>
+        <View style={styles.accountActions}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Sign out of BirdGo account" disabled={accountBusy} onPress={() => void signOut()}><Text style={styles.signOutText}>{accountBusy ? "Working…" : "Sign out"}</Text></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={confirmingDelete ? "Confirm permanent multiplayer account deletion" : "Delete multiplayer account"} disabled={accountBusy} onPress={() => void deleteAccount()}><Text style={styles.deleteText}>{confirmingDelete ? "Confirm delete" : "Delete account"}</Text></Pressable>
+        </View>
       </> : <>
         <Text style={styles.accountCopy}>Playing as a guest. Sign in to save this profile across devices and keep it if BirdGo is reinstalled.</Text>
         {accountSignInConfigured() ? <View style={styles.authButtons}>
@@ -321,7 +350,9 @@ const styles = StyleSheet.create({
   authButton: { minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#2f7d5b" },
   authButtonSecondary: { minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#173c2b" },
   authButtonText: { color: "#fff", fontWeight: "900" },
-  signOutText: { color: "#9a3d3d", fontWeight: "900" },
+  accountActions: { flexDirection: "row", gap: 14, alignItems: "center" },
+  signOutText: { color: "#52665a", fontWeight: "900" },
+  deleteText: { color: "#9a3d3d", fontWeight: "900" },
   toggleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   toggleCopy: { flex: 1 },
   toggleTitle: { color: "#173c2b", fontWeight: "900", fontSize: 13 },

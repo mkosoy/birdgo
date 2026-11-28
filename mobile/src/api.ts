@@ -103,7 +103,7 @@ export interface MultiplayerCredentials {
   accessToken?: string;
 }
 
-function multiplayerRequest<T>(path: string, credentials: MultiplayerCredentials, body?: unknown, method?: "POST"): Promise<T> {
+function multiplayerRequest<T>(path: string, credentials: MultiplayerCredentials, body?: unknown, method?: "POST" | "DELETE"): Promise<T> {
   return request<T>(path, {
     method: method ?? (body === undefined ? "GET" : "PUT"),
     headers: {
@@ -162,6 +162,10 @@ export function fetchNearbyPlayers(credentials: MultiplayerCredentials, latitude
 
 export function fetchMultiplayerAccount(credentials: MultiplayerCredentials): Promise<{ authenticated: boolean; playerId: string; account?: unknown; profile?: MultiplayerProfile }> {
   return multiplayerRequest("/api/multiplayer/account", credentials);
+}
+
+export function deleteMultiplayerAccount(credentials: MultiplayerCredentials): Promise<{ ok: boolean }> {
+  return multiplayerRequest("/api/multiplayer/account", credentials, undefined, "DELETE");
 }
 
 export function linkMultiplayerAccount(credentials: MultiplayerCredentials): Promise<{ authenticated: boolean; migratedGuest: boolean; account: { playerId: string }; profile: MultiplayerProfile }> {

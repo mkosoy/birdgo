@@ -44,6 +44,11 @@ export async function clearPendingInviteCode(): Promise<void> {
   await AsyncStorage.removeItem(PENDING_INVITE_KEY);
 }
 
+export async function resetMultiplayerSecret(): Promise<string> {
+  await AsyncStorage.removeItem(MULTIPLAYER_SECRET_KEY);
+  return multiplayerSecret();
+}
+
 export async function loadMultiplayerSettings(): Promise<MultiplayerSettings> {
   const raw = await AsyncStorage.getItem(MULTIPLAYER_SETTINGS_KEY);
   if (!raw) return defaultMultiplayerSettings;

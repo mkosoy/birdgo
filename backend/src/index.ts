@@ -18,8 +18,8 @@ import { readSyncRecord, syncKeyFromSecret, syncStorageConfigured, writeSyncReco
 import { fetchBirdweatherDetections } from "./birdweather.js";
 import { fetchHuntWeather } from "./weather.js";
 import { fetchChecklistNotes } from "./checklistNotes.js";
-import { multiplayerStorageConfigured, migrateGuestProfile, writeAccount, createMultiplayerInvite, redeemMultiplayerInvite, activateInviteReward, readMultiplayerSocial, readFriendIds, playerIdFromAuthUser, playerIdFromSecret, readAccountLink, readActivities, readBlockedPlayersForPlayer, readBlockRelations, readNearbyPlayers, readProfile, writeActivityForPlayer, writeBlockForPlayers, writePresenceForPlayer, writeProfileForPlayer, validAvatarImage } from "./multiplayer.js";
-import { authenticateMultiplayerUser, type MultiplayerAuthUser } from "./multiplayerAuth.js";
+import { multiplayerStorageConfigured, migrateGuestProfile, writeAccount, createMultiplayerInvite, redeemMultiplayerInvite, activateInviteReward, readMultiplayerSocial, readFriendIds, deleteMultiplayerAccountData, playerIdFromAuthUser, playerIdFromSecret, readAccountLink, readActivities, readBlockedPlayersForPlayer, readBlockRelations, readNearbyPlayers, readProfile, writeActivityForPlayer, writeBlockForPlayers, writePresenceForPlayer, writeProfileForPlayer, validAvatarImage } from "./multiplayer.js";
+import { authenticateMultiplayerUser, deleteMultiplayerAuthUser, type MultiplayerAuthUser } from "./multiplayerAuth.js";
 
 dotenv.config();
 export const app = express();
@@ -527,6 +527,29 @@ app.get("/api/multiplayer/account", async (request, response) => {
   } catch (error) {
     console.error(error);
     response.status(502).json({ error: "Unable to load multiplayer account.", status: 502 });
+  }
+});
+
+app.delete("/api/multiplayer/account", async (request, response) => {
+  if (multiplayerRateLimited(request)) {
+    response.status(429).json({ error: "Too many multiplayer requests.", status: 429 });
+    return;
+  }
+  if (multiplayerStorageUnavailable(response)) return;
+  const authToken = request.header("x-birdgo-auth")?.trim();
+  const authUser = authToken ? await authenticateMultiplayerUser(authToken) : undefined;
+  if (!authUser) {
+    response.status(401).json({ error: "A valid account session is required.", status: 401 });
+    return;
+  }
+  try {
+    const account = await writeAccount(authUser.id, authUser.email);
+    await deleteMultiplayerAccountData(account.authUserId, account.playerId);
+    await deleteMultiplayerAuthUser(account.authUserId);
+    response.json({ ok: true });
+  } catch (error) {
+    console.error(error);
+    response.status(502).json({ error: error instanceof Error ? error.message : "Unable to delete multiplayer account.", status: 502 });
   }
 });
 
