@@ -171,7 +171,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     {error ? <Text style={styles.error}>{error}</Text> : null}
     {available === false ? <Text style={styles.error}>Multiplayer server is unavailable right now; edits will be kept locally.</Text> : null}
     <View style={styles.toggleRow}>
-      <View style={styles.toggleCopy}><Text style={styles.toggleTitle}>Show me nearby</Text><Text style={styles.toggleText}>Share an approximate 250m area while BirdGo is open.</Text></View>
+      <View style={styles.toggleCopy}><Text style={styles.toggleTitle}>Show me nearby</Text><Text style={styles.toggleText}>Share an approximate 250m area while BirdGo is open. Turning this off also hides nearby birders from you.</Text></View>
       <Switch value={settings.sharePresence} onValueChange={(sharePresence) => onSettingsChange({ ...settings, sharePresence })} />
     </View>
     <View style={styles.toggleRow}>

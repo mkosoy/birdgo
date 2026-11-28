@@ -6,7 +6,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { fetchSpeciesGuide, setMultiplayerBlock } from "../api";
+import { fetchMultiplayerStatus, fetchSpeciesGuide, setMultiplayerBlock } from "../api";
 import { SF_COORDS } from "../config";
 import { BirdMap } from "../components/BirdMap";
 import { SkyfriendWatch } from "../components/SkyfriendWatch";
@@ -117,6 +117,7 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
   const [playersOpen, setPlayersOpen] = useState(false);
   const [hideCandidate, setHideCandidate] = useState<NearbyPlayer>();
   const [hideError, setHideError] = useState<string>();
+  const [multiplayerAvailable, setMultiplayerAvailable] = useState(false);
   const [multiplayerNotice, setMultiplayerNotice] = useState(false);
   const { saveSeen, captures, skyfriends, saveSkyfriend, refresh: refreshCollection } = useCollection();
   const collectingSkyfriends = useRef(new Set<string>());
@@ -754,6 +755,14 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
 
   useEffect(() => {
     let cancelled = false;
+    void fetchMultiplayerStatus()
+      .then((status) => { if (!cancelled) setMultiplayerAvailable(status.enabled); })
+      .catch(() => { if (!cancelled) setMultiplayerAvailable(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
     void loadMultiplayerSettings().then((settings) => {
       if (!cancelled) setMultiplayerNotice(!settings.noticeAcknowledged);
     }).catch(() => undefined);
@@ -1028,7 +1037,7 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
           onEnd={endBirdwalk}
         /> : null}
       </View>
-      {multiplayerNotice && !playersOpen ? <View style={[styles.multiplayerNotice, { bottom: insets.bottom + 86 }]}>
+      {multiplayerNotice && multiplayerAvailable && !playersOpen ? <View style={[styles.multiplayerNotice, { bottom: insets.bottom + 86 }]}>
         <Text style={styles.multiplayerNoticeTitle}>Multiplayer is on</Text>
         <Text style={styles.multiplayerNoticeText}>Nearby birders can see your approximate area and birds you choose to share. Nothing exact is shown.</Text>
         <View style={styles.multiplayerNoticeActions}>
