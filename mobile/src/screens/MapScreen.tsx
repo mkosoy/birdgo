@@ -6,19 +6,22 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { fetchSpeciesGuide } from "../api";
+import { fetchMultiplayerStatus, fetchSpeciesGuide, setMultiplayerBlock } from "../api";
 import { SF_COORDS } from "../config";
 import { BirdMap } from "../components/BirdMap";
 import { SkyfriendWatch } from "../components/SkyfriendWatch";
 import { BirdwalkPlanner } from "../components/BirdwalkPlanner";
 import { SpeciesGuide } from "../components/SpeciesGuide";
+import { NearbyPlayersModal } from "../components/NearbyPlayersModal";
 import type { BirdMapMode } from "../components/BirdMap";
 import { useBirds } from "../hooks/useBirds";
 import { useCollection } from "../hooks/useCollection";
 import { useWeather } from "../hooks/useWeather";
 import { useTrainerProfile } from "../hooks/useTrainerProfile";
+import { heartbeatMultiplayerPresence, loadNearbyPlayers } from "../utils/multiplayerShare";
+import { loadMultiplayerSettings, multiplayerSecret, saveMultiplayerSettings } from "../store/multiplayer";
 import { claimDailyBonusXp, hasDailyBonus } from "../store/collection";
-import type { Coordinates, EbirdObservation, SeenSpecies } from "../types";
+import type { Coordinates, EbirdObservation, NearbyPlayer, SeenSpecies } from "../types";
 import { observationTimeMs } from "../utils/observationTime";
 import { RARITY_ORDER, rarityForSpecies, speciesKeyAliases } from "../utils/progression";
 import { buildBirdwalkPlan, xpForBirdwalk, type BirdwalkState, type BirdwalkStop } from "../utils/birdwalk";
@@ -110,6 +113,12 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
   const { birds, notable, loading, error, loadedArea, refresh } = useBirds(center.latitude, center.longitude);
   const weather = useWeather(location);
   const { trainer, refresh: refreshTrainer } = useTrainerProfile();
+  const [nearbyPlayers, setNearbyPlayers] = useState<NearbyPlayer[]>([]);
+  const [playersOpen, setPlayersOpen] = useState(false);
+  const [hideCandidate, setHideCandidate] = useState<NearbyPlayer>();
+  const [hideError, setHideError] = useState<string>();
+  const [multiplayerAvailable, setMultiplayerAvailable] = useState(false);
+  const [multiplayerNotice, setMultiplayerNotice] = useState(false);
   const { saveSeen, captures, skyfriends, saveSkyfriend, refresh: refreshCollection } = useCollection();
   const collectingSkyfriends = useRef(new Set<string>());
   const [spawnSpeciesAssignments, setSpawnSpeciesAssignments] = useState<Record<string, string[]> | null>(null);
@@ -442,6 +451,20 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
     [birds, location, skyfriendSpawns, collectedSkyfriendIds, activeTrackTarget, fledSkyfriends],
   );
   const mapBirds = useMemo(() => [...birds, ...activeSkyfriendSpawns], [birds, activeSkyfriendSpawns]);
+  const multiplayerMapPlayers = useMemo(() => nearbyPlayers.map((player) => ({
+    id: player.profile.playerId,
+    latitude: player.presence.latitude,
+    longitude: player.presence.longitude,
+    displayName: player.profile.displayName,
+    avatarColor: player.profile.avatarColor,
+    accentColor: player.profile.accentColor,
+    accessory: player.profile.accessory,
+    avatarImage: player.profile.avatarImage,
+    precisionMeters: player.presence.precisionMeters,
+    lastSeenAt: player.presence.lastSeenAt,
+    recentCapture: player.recentCapture,
+    recentCaptures: player.recentCaptures,
+  })), [nearbyPlayers]);
   const birdwalkPlan = useMemo(() => buildBirdwalkPlan(location, mapBirds, captureCounts), [location, mapBirds, captureCounts]);
 
   const startBirdwalk = () => {
@@ -731,6 +754,46 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
   }, [locationRetry]);
 
   useEffect(() => {
+    let cancelled = false;
+    void fetchMultiplayerStatus()
+      .then((status) => { if (!cancelled) setMultiplayerAvailable(status.enabled); })
+      .catch(() => { if (!cancelled) setMultiplayerAvailable(false); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadMultiplayerSettings().then((settings) => {
+      if (!cancelled) setMultiplayerNotice(!settings.noticeAcknowledged);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
+
+  const acknowledgeMultiplayerNotice = useCallback(async (manage: boolean) => {
+    const settings = await loadMultiplayerSettings();
+    await saveMultiplayerSettings({ ...settings, noticeAcknowledged: true });
+    setMultiplayerNotice(false);
+    if (manage) navigation.navigate("Bird-dex" as never);
+  }, [navigation]);
+
+  const multiplayerLocationKey = `${location.latitude.toFixed(3)}:${location.longitude.toFixed(3)}`;
+  useEffect(() => {
+    let cancelled = false;
+    const updateMultiplayer = async () => {
+      if (!hasRealLocation.current) return;
+      await heartbeatMultiplayerPresence(location, trainer);
+      const players = await loadNearbyPlayers(location);
+      if (!cancelled) setNearbyPlayers(players);
+    };
+    void updateMultiplayer();
+    const interval = setInterval(() => void updateMultiplayer(), 45_000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [multiplayerLocationKey, trainer]);
+
+  useEffect(() => {
     if (Platform.OS === "web" || !firstPerson) {
       setHeading(undefined);
       return;
@@ -798,6 +861,25 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
     }
   };
 
+  const hideNearbyPlayer = useCallback((player: NearbyPlayer) => {
+    setHideError(undefined);
+    setHideCandidate(player);
+  }, []);
+
+  const confirmHidePlayer = useCallback(async () => {
+    const player = hideCandidate;
+    if (!player) return;
+    try {
+      const secret = await multiplayerSecret();
+      await setMultiplayerBlock(secret, player.profile.playerId, true);
+      setNearbyPlayers((current) => current.filter((entry) => entry.profile.playerId !== player.profile.playerId));
+      setHideCandidate(undefined);
+      setHideError(undefined);
+    } catch {
+      setHideError("Could not hide that birder right now.");
+    }
+  }, [hideCandidate]);
+
   return (
     <View style={styles.container}>
       <BirdMap
@@ -805,6 +887,7 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
         userLocation={location}
         safeArea={insets}
         birds={mapBirds}
+        players={multiplayerMapPlayers}
         captureCounts={captureCounts}
         loading={loading}
         weather={weather}
@@ -884,6 +967,10 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
             <Text style={styles.modeButtonText}>{firstPerson ? "Walk" : "Above"}</Text>
           </Pressable>
         )}
+        {nearbyPlayers.length ? <Pressable accessibilityLabel={`${nearbyPlayers.length} birders nearby. View profiles.`} style={styles.playersControl} onPress={() => setPlayersOpen(true)}>
+          <Ionicons name="people" size={16} color="#ffffff" />
+          <Text style={styles.playersControlText}>{nearbyPlayers.length}</Text>
+        </Pressable> : null}
         </View>
         {visibleRareHunt ? <View style={[styles.rareCard, toastOpen && styles.rareCardBelowToast]}>
           <Text style={styles.rareEyebrow}>{visibleRareHuntIsNew ? "New rare hunt nearby" : "Rare hunt nearby"}</Text>
@@ -950,8 +1037,16 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
           onEnd={endBirdwalk}
         /> : null}
       </View>
+      {multiplayerNotice && multiplayerAvailable && !playersOpen ? <View style={[styles.multiplayerNotice, { bottom: insets.bottom + 86 }]}>
+        <Text style={styles.multiplayerNoticeTitle}>Multiplayer is on</Text>
+        <Text style={styles.multiplayerNoticeText}>Nearby birders can see your approximate area and birds you choose to share. Nothing exact is shown.</Text>
+        <View style={styles.multiplayerNoticeActions}>
+          <Pressable accessibilityRole="button" style={styles.multiplayerNoticeSecondary} onPress={() => void acknowledgeMultiplayerNotice(true)}><Text style={styles.multiplayerNoticeSecondaryText}>Manage</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.multiplayerNoticePrimary} onPress={() => void acknowledgeMultiplayerNotice(false)}><Text style={styles.multiplayerNoticePrimaryText}>Got it</Text></Pressable>
+        </View>
+      </View> : null}
       {!loading && !error && birds.length === 0 && <View style={styles.empty}><Text style={styles.emptyText}>No birds spotted nearby — try moving the map.</Text></View>}
-      {mode === "adventure" && nearbyState !== "half" && (
+      {mode === "adventure" && nearbyState !== "half" && !multiplayerNotice && (
         <View pointerEvents="box-none" style={[styles.actionRail, { bottom: insets.bottom + 102 }]}>
           <Pressable accessibilityLabel="See all birds" style={styles.actionButton} onPress={() => setOverviewRequest((request) => request + 1)}><Ionicons name="map" size={23} color="#2878d1" /></Pressable>
           <Pressable accessibilityLabel={followPaused ? "Back to me — camera follow paused" : "Back to me"} style={[styles.actionButton, followPaused && styles.recenterAttention]} onPress={() => setRecenterRequest((request) => request + 1)}><Ionicons name="locate" size={25} color="#2878d1" /></Pressable>
@@ -968,6 +1063,20 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
           onClose={() => setWatchTarget(undefined)}
         />
       )}
+      {playersOpen ? <NearbyPlayersModal players={nearbyPlayers} onClose={() => setPlayersOpen(false)} onHidePlayer={hideNearbyPlayer} /> : null}
+      {hideCandidate ? <Modal visible transparent animationType="fade" onRequestClose={() => setHideCandidate(undefined)}>
+        <View style={styles.hideBackdrop}>
+          <View style={styles.hideCard}>
+            <Text style={styles.hideTitle}>Hide {hideCandidate.profile.displayName}?</Text>
+            <Text style={styles.hideCopy}>You will stop seeing each other nearby. You can undo this in Customize → Multiplayer profile.</Text>
+            {hideError ? <Text style={styles.hideError}>{hideError}</Text> : null}
+            <View style={styles.hideActions}>
+              <Pressable accessibilityRole="button" style={styles.hideCancel} onPress={() => { setHideCandidate(undefined); setHideError(undefined); }}><Text style={styles.hideCancelText}>Cancel</Text></Pressable>
+              <Pressable accessibilityRole="button" style={styles.hideConfirm} onPress={() => void confirmHidePlayer()}><Text style={styles.hideConfirmText}>Hide</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal> : null}
       {guideTarget && (
         <Modal visible transparent animationType="slide" onRequestClose={() => setGuideTarget(undefined)}>
           <View style={styles.guideBackdrop}>
@@ -999,6 +1108,8 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   topOverlay: { position: "absolute", top: 0, left: 16, right: 16, paddingTop: 8, gap: 8 },
   controlRail: { alignSelf: "flex-end", flexDirection: "row", gap: 6 },
+  playersControl: { flexDirection: "row", alignItems: "center", gap: 3, minHeight: 36, paddingHorizontal: 9, borderRadius: 18, backgroundColor: "rgba(93,73,190,.94)" },
+  playersControlText: { color: "#fff", fontSize: 12, fontWeight: "900" },
   modeButton: { minWidth: 64, height: 44, paddingHorizontal: 5, backgroundColor: "#ffffffee", borderRadius: 14, elevation: 3, alignItems: "center", justifyContent: "center" },
   modeButtonActive: { backgroundColor: "#d9efe1", borderWidth: 2, borderColor: "#2f7d5b" },
   modeButtonText: { color: "#173c2b", fontWeight: "700" },
@@ -1041,6 +1152,24 @@ const styles = StyleSheet.create({
   topMessageBelowToast: { marginTop: 52 },
   topMessageText: { flex: 1, color: "#173c2b", fontWeight: "700", fontSize: 13 },
   topMessageDismiss: { color: "#173c2b", fontSize: 22, lineHeight: 24 },
+  multiplayerNotice: { position: "absolute", left: 16, right: 16, padding: 13, borderRadius: 16, backgroundColor: "rgba(247,251,245,.97)", shadowColor: "#000", shadowOpacity: .22, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 5 },
+  multiplayerNoticeTitle: { color: "#173c2b", fontWeight: "900", fontSize: 14 },
+  multiplayerNoticeText: { color: "#52665a", fontSize: 12, lineHeight: 16, marginTop: 3 },
+  multiplayerNoticeActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 9 },
+  multiplayerNoticePrimary: { minHeight: 38, borderRadius: 19, paddingHorizontal: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#2f7d5b" },
+  multiplayerNoticePrimaryText: { color: "#fff", fontWeight: "900", fontSize: 12 },
+  multiplayerNoticeSecondary: { minHeight: 38, borderRadius: 19, paddingHorizontal: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#e3eee5" },
+  multiplayerNoticeSecondaryText: { color: "#2f7d5b", fontWeight: "900", fontSize: 12 },
+  hideBackdrop: { flex: 1, backgroundColor: "rgba(6,24,16,.48)", alignItems: "center", justifyContent: "center", padding: 24 },
+  hideCard: { width: "100%", maxWidth: 350, backgroundColor: "#f7fbf5", borderRadius: 18, padding: 18 },
+  hideTitle: { color: "#173c2b", fontSize: 18, fontWeight: "900" },
+  hideCopy: { color: "#52665a", fontSize: 13, lineHeight: 18, marginTop: 7 },
+  hideError: { color: "#9a3d3d", fontSize: 12, fontWeight: "800", marginTop: 8 },
+  hideActions: { flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 16 },
+  hideCancel: { minHeight: 40, paddingHorizontal: 14, alignItems: "center", justifyContent: "center" },
+  hideCancelText: { color: "#52665a", fontWeight: "800" },
+  hideConfirm: { minHeight: 40, paddingHorizontal: 16, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "#9a3d3d" },
+  hideConfirmText: { color: "#fff", fontWeight: "900" },
   empty: { position: "absolute", top: "42%", left: 35, right: 35, backgroundColor: "#ffffffe8", padding: 16, borderRadius: 12 },
   emptyText: { textAlign: "center", color: "#555" },
   actionRail: { position: "absolute", right: 14, gap: 10, alignItems: "center" },

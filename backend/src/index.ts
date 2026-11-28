@@ -18,7 +18,7 @@ import { readSyncRecord, syncKeyFromSecret, syncStorageConfigured, writeSyncReco
 import { fetchBirdweatherDetections } from "./birdweather.js";
 import { fetchHuntWeather } from "./weather.js";
 import { fetchChecklistNotes } from "./checklistNotes.js";
-import { multiplayerStorageConfigured, playerIdFromSecret, readActivity, readNearbyPlayers, readProfile, writeActivity, writePresence, writeProfile, validAvatarImage } from "./multiplayer.js";
+import { multiplayerStorageConfigured, playerIdFromSecret, readActivities, readBlockedPlayers, readBlockRelations, readNearbyPlayers, readProfile, writeActivity, writeBlock, writePresence, writeProfile, validAvatarImage } from "./multiplayer.js";
 
 dotenv.config();
 export const app = express();
@@ -501,6 +501,11 @@ app.get("/api/multiplayer/profile/:playerId", async (request, response) => {
     response.status(429).json({ error: "Too many multiplayer requests.", status: 429 });
     return;
   }
+  const secret = multiplayerSecret(request);
+  if (!secret) {
+    response.status(401).json({ error: "A valid multiplayer key is required.", status: 401 });
+    return;
+  }
   if (multiplayerStorageUnavailable(response)) return;
   try {
     const profile = await readProfile(request.params.playerId);
@@ -508,7 +513,15 @@ app.get("/api/multiplayer/profile/:playerId", async (request, response) => {
       response.status(404).json({ error: "Player not found.", status: 404 });
       return;
     }
-    response.json({ profile, recentCapture: await readActivity(profile.playerId) });
+    const requesterId = playerIdFromSecret(secret);
+    const relations = await readBlockRelations(requesterId);
+    if (profile.playerId !== requesterId && (relations.blocked.includes(profile.playerId) || relations.blockedBy.includes(profile.playerId))) {
+      response.status(404).json({ error: "Player not found.", status: 404 });
+      return;
+    }
+    const { sharePresence: _sharePresence, shareActivity: _shareActivity, ...visibleProfile } = profile;
+    const recentCaptures = profile.shareActivity ? await readActivities(profile.playerId) : [];
+    response.json({ profile: visibleProfile, recentCapture: recentCaptures[0], recentCaptures });
   } catch (error) {
     console.error(error);
     response.status(502).json({ error: "Unable to load multiplayer profile.", status: 502 });
@@ -563,6 +576,50 @@ app.put("/api/multiplayer/activity", async (request, response) => {
   }
 });
 
+app.put("/api/multiplayer/block", async (request, response) => {
+  if (multiplayerRateLimited(request)) {
+    response.status(429).json({ error: "Too many multiplayer requests.", status: 429 });
+    return;
+  }
+  const secret = multiplayerSecret(request);
+  if (!secret) {
+    response.status(401).json({ error: "A valid multiplayer key is required.", status: 401 });
+    return;
+  }
+  if (multiplayerStorageUnavailable(response)) return;
+  const body = request.body as { targetPlayerId?: unknown; blocked?: unknown } | undefined;
+  if (typeof body?.targetPlayerId !== "string" || typeof body?.blocked !== "boolean") {
+    response.status(400).json({ error: "targetPlayerId and blocked are required.", status: 400 });
+    return;
+  }
+  try {
+    await writeBlock(secret, body.targetPlayerId, body.blocked);
+    response.json({ ok: true });
+  } catch (error) {
+    console.error(error);
+    response.status(400).json({ error: "Unable to update blocked player.", status: 400 });
+  }
+});
+
+app.get("/api/multiplayer/blocks", async (request, response) => {
+  if (multiplayerRateLimited(request)) {
+    response.status(429).json({ error: "Too many multiplayer requests.", status: 429 });
+    return;
+  }
+  const secret = multiplayerSecret(request);
+  if (!secret) {
+    response.status(401).json({ error: "A valid multiplayer key is required.", status: 401 });
+    return;
+  }
+  if (multiplayerStorageUnavailable(response)) return;
+  try {
+    response.json({ blocks: await readBlockedPlayers(secret) });
+  } catch (error) {
+    console.error(error);
+    response.status(502).json({ error: "Unable to load blocked players.", status: 502 });
+  }
+});
+
 app.get("/api/multiplayer/nearby", async (request, response) => {
   if (multiplayerRateLimited(request)) {
     response.status(429).json({ error: "Too many multiplayer requests.", status: 429 });
@@ -583,7 +640,9 @@ app.get("/api/multiplayer/nearby", async (request, response) => {
   }
   try {
     const requesterId = playerIdFromSecret(secret);
-    const players = (await readNearbyPlayers(latitude, longitude, radiusKm)).filter((player) => player.profile.playerId !== requesterId);
+    const relations = await readBlockRelations(requesterId);
+    const hidden = new Set([...relations.blocked, ...relations.blockedBy]);
+    const players = (await readNearbyPlayers(latitude, longitude, radiusKm)).filter((player) => player.profile.playerId !== requesterId && !hidden.has(player.profile.playerId));
     response.json({ players });
   } catch (error) {
     console.error(error);

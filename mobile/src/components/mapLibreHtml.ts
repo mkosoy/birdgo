@@ -61,7 +61,7 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
     @keyframes rain-fall { from { background-position: 0 -30px; } to { background-position: -28px 54px; } }
     @keyframes snow-fall { from { background-position: 0 -80px, 0 -40px; } to { background-position: 24px 180px, -14px 150px; } }
     @keyframes fog-drift { from { transform: translateX(-6%); } to { transform: translateX(6%); } }
-    .bird-marker, .user-marker { display: flex; align-items: center; justify-content: center; border-radius: 50%; color: white; font-size: 18px; font-weight: bold; }
+    .bird-marker, .user-marker, .player-marker { display: flex; align-items: center; justify-content: center; border-radius: 50%; color: white; font-size: 18px; font-weight: bold; }
     .bird-marker { position: absolute; width: 42px; height: 42px; background: linear-gradient(145deg, #39a874, #23684d); border: 3px solid white; cursor: pointer; box-shadow: 0 3px 9px rgba(0,0,0,.32); --presence-scale: 1; }
     .bird-marker::after { content: ''; position: absolute; left: calc(50% - 19px); bottom: -10px; width: 38px; height: 12px; border-radius: 50%; background: rgba(12,35,27,.42); filter: blur(1.5px); transform: scale(var(--presence-scale)); transform-origin: center; pointer-events: none; }
     @keyframes skyfriendArrive { 0% { opacity: 0; filter: brightness(2.2) saturate(1.6); } 55% { opacity: 1; filter: brightness(1.45) saturate(1.35); } 100% { opacity: 1; filter: none; } }
@@ -99,6 +99,18 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
     .nb-row.prismatic .nb-thumb { box-shadow: 0 0 0 2px #ffd766 inset, 0 0 10px rgba(255,215,102,.5); background: linear-gradient(145deg, #fff2bc, #dffaff); }
     .nb-row.prismatic .nb-name { color: #8a6210; }
     .nb-row.prismatic .nb-go { background: linear-gradient(135deg, #d6a525, #735eea); }
+    .player-marker { position: absolute; width: 32px; height: 32px; background: linear-gradient(145deg, #7d64f2, #4633a7); border: 2px solid white; box-shadow: 0 0 0 3px rgba(125,100,242,.62), 0 3px 9px rgba(0,0,0,.32); cursor: pointer; overflow: hidden; }
+    .player-marker::after { content: ''; position: absolute; left: calc(50% - 17px); bottom: -9px; width: 34px; height: 10px; border-radius: 50%; background: rgba(26,20,66,.34); filter: blur(1.2px); pointer-events: none; }
+    .player-marker.cluster { background: linear-gradient(145deg, #6b55d8, #372481) !important; }
+    .player-marker .cluster-count { color: #fff; font-size: 14px; font-weight: 900; }
+    .player-marker img, .user-marker img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+    .player-marker span, .user-marker span { position: relative; z-index: 0; font-size: 15px; font-weight: 900; }
+    .shared-capture-marker { position: absolute; width: 28px; height: 28px; background: linear-gradient(145deg, #48aa72, #267550); border: 2px solid #ffffff; box-shadow: 0 0 0 2px rgba(47,125,91,.34), 0 2px 7px rgba(0,0,0,.28); cursor: pointer; color: #fff; overflow: hidden; }
+    .shared-capture-popup-title { color: #173c2b; font-size: 14px; font-weight: 900; margin-bottom: 3px; }
+    .player-popup { min-width: 210px; color: #173c2b; }
+    .player-popup-name { font-weight: 900; font-size: 15px; margin-bottom: 3px; }
+    .player-popup-copy { color: #53675a; font-size: 12px; line-height: 16px; margin-top: 3px; }
+    .player-popup-bird { margin-top: 7px; padding-top: 7px; border-top: 1px solid #d8e5dc; color: #2f7d5b; font-size: 12px; font-weight: 800; }
     .user-marker { position: absolute; width: 46px; height: 46px; background: linear-gradient(#2f8ee8,#175fb4); border: 3px solid white; box-shadow: 0 0 0 2px rgba(40,120,209,.45), 0 4px 10px rgba(0,0,0,.35); }
     .user-marker::after { content: ''; position: absolute; left: calc(50% - 21px); bottom: -11px; width: 42px; height: 13px; border-radius: 50%; background: rgba(10,35,48,.38); filter: blur(1.5px); pointer-events: none; }
     .user-marker::before { content: ''; position: absolute; top: 50%; left: 50%; width: 60px; height: 60px; border-radius: 50%; border: 2px solid rgba(40, 120, 209, 0.55); animation: pulse 1.8s ease-out infinite; }
@@ -370,6 +382,9 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
       map.once('idle', hideMapLoading);
       setTimeout(hideMapLoading, 6500);
       var birdMarkers = [];
+      var playerMarkers = [];
+      var latestPlayers = [];
+      var lastPlayerRenderSignature = "";
       var currentPopup = null;
       var userMarker = null;
       var userElement = null;
@@ -665,6 +680,7 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
         return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : fallback;
       }
       function personGlyph(profile) {
+        if (profile && typeof profile.avatarImage === 'string' && /^data:image.(jpeg|jpg|png|webp);base64,/.test(profile.avatarImage)) { var initial = escapeHtml(((profile.displayName || profile.name || 'B') + '').trim().charAt(0).toUpperCase() || 'B'); return '<span>' + initial + '</span><img src="' + escapeHtml(profile.avatarImage) + '" alt="" onerror="this.remove()" />'; }
         var accent = safeSvgColor(profile && profile.accentColor, '#ffffff');
         var accessory = profile && ['none', 'cap', 'visor', 'hood'].indexOf(profile.accessory) >= 0 ? profile.accessory : 'cap';
         var accessorySvg = '';
@@ -672,6 +688,115 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
         else if (accessory === 'visor') accessorySvg = '<path d="M20 15h24l5 4H17z" fill="' + accent + '"/>';
         else if (accessory === 'hood') accessorySvg = '<path d="M20 27c-2-14 4-23 12-23s14 9 12 23c-3-7-6-11-12-11s-9 4-12 11z" fill="' + accent + '" opacity=".95"/>';
         return '<svg viewBox="0 0 64 64" width="32" height="32" aria-hidden="true"><circle cx="32" cy="18" r="9" fill="#f2c39b"/><circle cx="29" cy="18" r="1.1" fill="#26342d"/><circle cx="35" cy="18" r="1.1" fill="#26342d"/><path d="M29 22q3 2.4 6 0" stroke="#26342d" stroke-width="1.3" fill="none" stroke-linecap="round"/>' + accessorySvg + '<path d="M18 50c2-13 8-20 14-20s12 7 14 20z" fill="' + accent + '"/><path d="M20 34c-5 4-8 9-9 15l8 2c1-6 3-10 6-13zm24 0c5 4 8 9 9 15l-8 2c-1-6-3-10-6-13z" fill="#d8ecff"/></svg>';
+      }
+      function playerPopupHtml(player) {
+        var capture = player.recentCapture;
+        var lastSeen = player.lastSeenAt ? new Date(player.lastSeenAt) : null;
+        var minutes = lastSeen && !isNaN(lastSeen.getTime()) ? Math.max(0, Math.round((Date.now() - lastSeen.getTime()) / 60000)) : null;
+        return '<div class="player-popup"><div class="player-popup-name">' + escapeHtml(player.displayName || 'Birder') + '</div>'
+          + (player.bio ? '<div class="player-popup-copy">' + escapeHtml(player.bio) + '</div>' : '')
+          + '<div class="player-popup-copy">Birding nearby' + (minutes != null ? ' · active ' + (minutes < 1 ? 'now' : minutes + 'm ago') : '') + '</div>'
+          + '<div class="player-popup-copy">Approximate area only — rounded to about ' + Math.round(player.precisionMeters || 250) + 'm.</div>'
+          + ((player.recentCaptures || (capture ? [capture] : [])).slice(0, 3).map(function (entry, captureIndex) { return '<div class="player-popup-bird">' + (captureIndex === 0 ? 'Recently saw ' : 'Also saw ') + escapeHtml(entry.comName || 'a bird') + ' nearby</div>'; }).join(''))
+          + '</div>';
+      }
+      function playerOffset(player, index) {
+        var hash = 0;
+        var id = String(player.id || index);
+        for (var position = 0; position < id.length; position += 1) hash = (hash * 31 + id.charCodeAt(position)) >>> 0;
+        var angle = (hash % 360) * Math.PI / 180;
+        var radius = 0.00011 + (hash % 4) * 0.000035;
+        return { latitude: player.latitude + Math.cos(angle) * radius, longitude: player.longitude + Math.sin(angle) * radius };
+      }
+      function sharedCapturePopupHtml(player, capture) {
+        return '<div class="player-popup"><div class="shared-capture-popup-title">' + escapeHtml(capture.comName || 'Bird') + '</div>'
+          + '<div class="player-popup-copy">Reported by ' + escapeHtml(player.displayName || 'a birder') + '</div>'
+          + '<div class="player-popup-copy">Honor-system report · approximate 1km area · not guaranteed present.</div>'
+          + '</div>';
+      }
+      function openSharedCapturePopup(player, capture) {
+        if (currentPopup) currentPopup.remove();
+        currentPopupBirdId = null;
+        currentPopup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: '270px' })
+          .setLngLat([capture.longitude, capture.latitude])
+          .setHTML(sharedCapturePopupHtml(player, capture))
+          .addTo(map);
+      }
+      function playerGroupPopupHtml(players) {
+        if (players.length === 1) return playerPopupHtml(players[0]);
+        return '<div class="player-popup"><div class="player-popup-name">' + players.length + ' birders nearby</div>'
+          + '<div class="player-popup-copy">Approximate shared area only — exact locations are not shown.</div>'
+          + players.slice(0, 5).map(function (player) {
+              var capture = (player.recentCaptures || (player.recentCapture ? [player.recentCapture] : []))[0];
+              return '<div class="player-popup-bird">' + escapeHtml(player.displayName || 'Birder') + (capture ? ' · saw ' + escapeHtml(capture.comName || 'a bird') : '') + '</div>';
+            }).join('')
+          + '</div>';
+      }
+      function openPlayerPopup(players, coordinates) {
+        if (currentPopup) currentPopup.remove();
+        currentPopupBirdId = null;
+        currentPopup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: '280px' })
+          .setLngLat([coordinates.longitude, coordinates.latitude])
+          .setHTML(playerGroupPopupHtml(players))
+          .addTo(map);
+      }
+      function renderPlayers(players) {
+        var list = Array.isArray(players) ? players : [];
+        var signature = JSON.stringify(list.map(function (player) { return [player.id, player.latitude, player.longitude, player.displayName, player.avatarImage ? 1 : 0, player.recentCaptures && player.recentCaptures[0] && player.recentCaptures[0].capturedAt]; }));
+        if (signature === lastPlayerRenderSignature) return;
+        lastPlayerRenderSignature = signature;
+        playerMarkers.forEach(function (marker) { marker.remove(); });
+        playerMarkers = [];
+        var groups = [];
+        list.slice(0, 30).forEach(function (player) {
+          var key = player.latitude.toFixed(5) + ':' + player.longitude.toFixed(5);
+          var existing = groups.find(function (group) { return group.key === key; });
+          if (existing) existing.players.push(player);
+          else groups.push({ key: key, latitude: player.latitude, longitude: player.longitude, players: [player] });
+        });
+        groups.slice(0, 20).forEach(function (group) {
+          var primary = group.players[0];
+          var clustered = group.players.length > 1;
+          var coordinates = { latitude: group.latitude, longitude: group.longitude };
+          var element = document.createElement('div');
+          element.className = 'player-marker' + (clustered ? ' cluster' : '');
+          element.style.background = safeSvgColor(primary.avatarColor, '#7d64f2');
+          element.innerHTML = clustered ? '<span class="cluster-count">' + group.players.length + '</span>' : personGlyph(primary);
+          element.title = clustered ? group.players.length + ' nearby birders' : primary.displayName || 'Nearby birder';
+          var marker = new maplibregl.Marker({ element: element })
+            .setLngLat([coordinates.longitude, coordinates.latitude])
+            .addTo(map);
+          element.style.pointerEvents = 'auto';
+          element.onclick = function (event) {
+            event.stopPropagation();
+            openPlayerPopup(group.players, coordinates);
+          };
+          playerMarkers.push(marker);
+        });
+        var sharedCaptures = [];
+        groups.forEach(function (group) {
+          group.players.forEach(function (player) {
+            var capture = (player.recentCaptures || (player.recentCapture ? [player.recentCapture] : []))[0];
+            if (!capture || typeof capture.latitude !== 'number' || typeof capture.longitude !== 'number') return;
+            var capturedMs = new Date(capture.capturedAt).getTime();
+            if (!isNaN(capturedMs) && Date.now() - capturedMs <= 2 * 60 * 60 * 1000) sharedCaptures.push({ player: player, capture: capture, capturedMs: capturedMs });
+          });
+        });
+        sharedCaptures.sort(function (left, right) { return right.capturedMs - left.capturedMs; }).slice(0, 3).forEach(function (entry) {
+          var element = document.createElement('div');
+          element.className = 'player-marker shared-capture-marker';
+          element.innerHTML = birdGlyph();
+          element.title = entry.capture.comName || 'Shared bird report';
+          var marker = new maplibregl.Marker({ element: element })
+            .setLngLat([entry.capture.longitude, entry.capture.latitude])
+            .addTo(map);
+          element.style.pointerEvents = 'auto';
+          element.onclick = function (event) {
+            event.stopPropagation();
+            openSharedCapturePopup(entry.player, entry.capture);
+          };
+          playerMarkers.push(marker);
+        });
       }
       function thumbInnerHtml(bird, emojiFallback) {
         var image = getBirdImage(bird);
@@ -1917,6 +2042,7 @@ ${speciesAudioScript()}
           if (data.heading != null) updateBearing(data.heading);
         }
         if (Array.isArray(data.markers)) latestMarkers = data.markers;
+        if (Array.isArray(data.players)) latestPlayers = data.players;
         birdsLoading = Boolean(data.loading);
         refreshNearby();
         if (firstData) {
@@ -2043,6 +2169,7 @@ ${speciesAudioScript()}
         }
         if (trackId) updateRoute();
         renderBirdMarkers(latestMarkers);
+        renderPlayers(latestPlayers);
         if (data.userLocation) {
           if (!userElement) {
             userElement = document.createElement('div');

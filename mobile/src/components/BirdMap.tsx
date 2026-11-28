@@ -3,7 +3,7 @@ import { StyleSheet } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 import { buildLeafletHtml } from "./leafletHtml";
 import { buildMapLibreHtml } from "./mapLibreHtml";
-import type { BirdRarity, Coordinates, EbirdObservation, TrainerProfile, WeatherAtmosphere } from "../types";
+import type { BirdRarity, Coordinates, EbirdObservation, MultiplayerCaptureActivity, TrainerAccessory, TrainerProfile, WeatherAtmosphere } from "../types";
 import { speciesKey } from "../utils/progression";
 import { observationTimeMs } from "../utils/observationTime";
 import { API_BASE_URL } from "../config";
@@ -20,6 +20,7 @@ export interface BirdMapProps {
   center: Coordinates;
   userLocation?: Coordinates;
   birds: EbirdObservation[];
+  players?: MultiplayerMapPlayer[];
   captureCounts?: Record<string, number>;
   mode: BirdMapMode;
   firstPerson: boolean;
@@ -44,6 +45,21 @@ export interface BirdMapProps {
   onTrackingChange?: (active: boolean, target?: Coordinates & { name: string; id?: string; speciesCode?: string; kind?: "hotspot" | "rare" }) => void;
   onHotspotArrived?: (target: { id?: string; name?: string }) => void;
   onRegionChange: (coordinates: Coordinates) => void;
+}
+
+export interface MultiplayerMapPlayer {
+  id: string;
+  latitude: number;
+  longitude: number;
+  displayName: string;
+  avatarColor: string;
+  accentColor: string;
+  accessory: TrainerAccessory;
+  avatarImage?: string;
+  precisionMeters: number;
+  lastSeenAt: string;
+  recentCapture?: MultiplayerCaptureActivity;
+  recentCaptures?: MultiplayerCaptureActivity[];
 }
 
 export interface LeafletMarker {
@@ -80,6 +96,7 @@ export interface LeafletData {
   trainer?: TrainerProfile;
   heading?: number;
   markers: LeafletMarker[];
+  players?: MultiplayerMapPlayer[];
   command?: "recenter" | "setView" | "overview" | "nearest" | "track" | "stopTrack" | "closePopup";
   trackTarget?: Coordinates & { name: string; id?: string; speciesCode?: string; kind?: "hotspot" | "rare"; frequency?: number; abundanceCount?: number; canonicalKey?: string; sciName?: string; imageUrl?: string; obsValid?: boolean };
   firstPerson?: boolean;
@@ -122,7 +139,7 @@ function markerId(bird: EbirdObservation): string {
 }
 
 export const BirdMap = forwardRef<WebView, BirdMapProps>(function BirdMap(
-  { center, userLocation, birds, captureCounts, mode, firstPerson, heading, weather, trainer, recenterRequest, overviewRequest, nearestRequest, trackRequest, stopTrackRequest, closePopupRequest, safeArea, loading, onCapture, onDirections, onAbout, onPopupChange, onToastChange, onNearbyStateChange, onFollowChange, onTrackingChange, onHotspotArrived, onRegionChange },
+  { center, userLocation, birds, players, captureCounts, mode, firstPerson, heading, weather, trainer, recenterRequest, overviewRequest, nearestRequest, trackRequest, stopTrackRequest, closePopupRequest, safeArea, loading, onCapture, onDirections, onAbout, onPopupChange, onToastChange, onNearbyStateChange, onFollowChange, onTrackingChange, onHotspotArrived, onRegionChange },
   forwardedRef,
 ) {
   const webViewRef = useRef<WebView>(null);
@@ -169,8 +186,9 @@ export const BirdMap = forwardRef<WebView, BirdMapProps>(function BirdMap(
     loading,
     weather,
     trainer,
+    players,
     markers,
-  }), [markers, center, firstPerson, heading, safeArea, userLocation, weather, trainer, loading]);
+  }), [markers, players, center, firstPerson, heading, safeArea, userLocation, weather, trainer, loading]);
   useEffect(() => {
     dataRef.current = data;
   }, [data]);

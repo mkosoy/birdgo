@@ -7,6 +7,15 @@ const validColors = new Set(["#2f8ee8", "#2f7d5b", "#7d64f2", "#d97941", "#c94f7
 const validAccentColors = new Set(["#ffffff", "#ffd766", "#72e7ff", "#65d184", "#f0a6c1", "#d7ccff"]);
 const validAccessories = new Set<TrainerAccessory>(["none", "cap", "visor", "hood"]);
 
+const NAME_ADJECTIVES = ["Curious", "Patient", "Swift", "Quiet", "Bright", "Wandering", "Early", "Keen"];
+const NAME_BIRDS = ["Cardinal", "Warbler", "Sparrow", "Owl", "Finch", "Heron", "Hawk", "Wren"];
+
+function generatedTrainerName(): string {
+  const adjective = NAME_ADJECTIVES[Math.floor(Math.random() * NAME_ADJECTIVES.length)];
+  const bird = NAME_BIRDS[Math.floor(Math.random() * NAME_BIRDS.length)];
+  return `${adjective} ${bird} ${100 + Math.floor(Math.random() * 900)}`;
+}
+
 export const defaultTrainerProfile: TrainerProfile = {
   name: "Trainer",
   avatarColor: "#2f8ee8",
@@ -25,12 +34,17 @@ export function sanitizeTrainerProfile(value?: Partial<TrainerProfile>): Trainer
     accentColor: validAccentColors.has(value?.accentColor ?? "") ? value?.accentColor as string : defaultTrainerProfile.accentColor,
     accessory: validAccessories.has(value?.accessory as TrainerAccessory) ? value?.accessory as TrainerAccessory : defaultTrainerProfile.accessory,
     ...(validAvatarImage(value?.avatarImage) ? { avatarImage: value.avatarImage } : {}),
+    ...(typeof value?.bio === "string" && value.bio.trim() ? { bio: value.bio.trim().slice(0, 120) } : {}),
   };
 }
 
 export async function loadTrainerProfile(): Promise<TrainerProfile> {
   const raw = await AsyncStorage.getItem(TRAINER_KEY);
-  if (!raw) return defaultTrainerProfile;
+  if (!raw) {
+    const profile = { ...defaultTrainerProfile, name: generatedTrainerName() };
+    await AsyncStorage.setItem(TRAINER_KEY, JSON.stringify(profile)).catch(() => undefined);
+    return profile;
+  }
   try {
     return sanitizeTrainerProfile(JSON.parse(raw) as Partial<TrainerProfile>);
   } catch {

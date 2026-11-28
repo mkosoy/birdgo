@@ -124,6 +124,24 @@ export function shareMultiplayerActivity(secret: string, input: { speciesCode: s
   return multiplayerRequest("/api/multiplayer/activity", secret, input);
 }
 
+export interface MultiplayerBlockedPlayer {
+  playerId: string;
+  displayName?: string;
+  avatarColor?: string;
+  accentColor?: string;
+  accessory?: string;
+  avatarImage?: string;
+  bio?: string;
+}
+
+export function setMultiplayerBlock(secret: string, targetPlayerId: string, blocked: boolean): Promise<{ ok: boolean }> {
+  return multiplayerRequest("/api/multiplayer/block", secret, { targetPlayerId, blocked });
+}
+
+export function fetchMultiplayerBlocks(secret: string): Promise<{ blocks: MultiplayerBlockedPlayer[] }> {
+  return multiplayerRequest("/api/multiplayer/blocks", secret);
+}
+
 export function fetchNearbyPlayers(secret: string, latitude: number, longitude: number): Promise<{ players: NearbyPlayer[] }> {
   return multiplayerRequest(`/api/multiplayer/nearby?lat=${latitude}&lng=${longitude}&radiusKm=2`, secret);
 }
