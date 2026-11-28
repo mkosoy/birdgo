@@ -1,5 +1,5 @@
 import { fetchNearbyPlayers, saveMultiplayerProfile, shareMultiplayerActivity, updateMultiplayerPresence } from "../api";
-import { getMultiplayerAccessToken } from "./accountAuth";
+import { getLinkedMultiplayerAccessToken } from "./accountAuth";
 import { loadMultiplayerSettings, multiplayerSecret, type MultiplayerSettings } from "../store/multiplayer";
 import type { CaptureRecord, Coordinates, NearbyPlayer, TrainerProfile } from "../types";
 
@@ -21,7 +21,7 @@ function coarseCoordinate(value: number, precisionMeters: number): number {
 }
 
 async function multiplayerCredentials() {
-  const [secret, accessToken] = await Promise.all([multiplayerSecret(), getMultiplayerAccessToken()]);
+  const [secret, accessToken] = await Promise.all([multiplayerSecret(), getLinkedMultiplayerAccessToken()]);
   return { secret, accessToken };
 }
 

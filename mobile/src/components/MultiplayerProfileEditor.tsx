@@ -7,7 +7,8 @@ import type { TrainerProfile } from "../types";
 import type { MultiplayerSettings } from "../store/multiplayer";
 import { createMultiplayerInvite, fetchMultiplayerBlocks, fetchMultiplayerSocial, fetchMultiplayerStatus, redeemMultiplayerInvite, setMultiplayerBlock, type MultiplayerBlockedPlayer, type MultiplayerSocialState } from "../api";
 import * as Clipboard from "expo-clipboard";
-import { multiplayerSecret } from "../store/multiplayer";
+import { loadMultiplayerSettings, multiplayerSecret } from "../store/multiplayer";
+import { loadTrainerProfile } from "../store/trainer";
 import { accountSignInConfigured, initializeMultiplayerAccount, signInWithProvider, signOutMultiplayerAccount } from "../utils/accountAuth";
 
 interface Props {
@@ -128,7 +129,11 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     setError(undefined);
     try {
       const session = await signInWithProvider(provider);
-      if (session) setAccount(session);
+      if (session) {
+        setAccount(session);
+        onProfileChange(await loadTrainerProfile());
+        onSettingsChange(await loadMultiplayerSettings());
+      }
     } catch (signInError) {
       setError(signInError instanceof Error ? signInError.message : "Sign-in could not be completed.");
     } finally {

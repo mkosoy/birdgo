@@ -1,8 +1,9 @@
 import { Platform } from "react-native";
 import * as Linking from "expo-linking";
 import * as WebBrowser from "expo-web-browser";
-import { activateMultiplayerInvite, linkMultiplayerAccount } from "../api";
-import { multiplayerSecret } from "../store/multiplayer";
+import { activateMultiplayerInvite, fetchMultiplayerAccount, linkMultiplayerAccount } from "../api";
+import { loadMultiplayerSettings, multiplayerSecret, saveMultiplayerSettings } from "../store/multiplayer";
+import { saveTrainerProfile } from "../store/trainer";
 import { clearMultiplayerAccountSession, loadMultiplayerAccountSession, saveMultiplayerAccountSession, type MultiplayerAccountSession } from "../store/accountAuth";
 import { supabaseAuthConfigured, supabaseClient } from "./supabaseClient";
 
@@ -39,10 +40,33 @@ export async function initializeMultiplayerAccount(): Promise<MultiplayerAccount
   return session ?? loadMultiplayerAccountSession();
 }
 
+async function hydrateAccountProfile(profile: { displayName?: string; avatarColor?: string; accentColor?: string; accessory?: "none" | "cap" | "visor" | "hood"; avatarImage?: string; bio?: string; sharePresence?: boolean; shareActivity?: boolean } | undefined): Promise<void> {
+  if (!profile) return;
+  await saveTrainerProfile({
+    name: profile.displayName ?? "Trainer",
+    avatarColor: profile.avatarColor ?? "#2f8ee8",
+    accentColor: profile.accentColor ?? "#ffffff",
+    accessory: profile.accessory ?? "cap",
+    ...(profile.avatarImage ? { avatarImage: profile.avatarImage } : {}),
+    ...(profile.bio ? { bio: profile.bio } : {}),
+  });
+  const settings = await loadMultiplayerSettings();
+  await saveMultiplayerSettings({
+    ...settings,
+    ...(typeof profile.sharePresence === "boolean" ? { sharePresence: profile.sharePresence } : {}),
+    ...(typeof profile.shareActivity === "boolean" ? { shareActivity: profile.shareActivity } : {}),
+  });
+}
+
 async function persistLinkedSession(session: MultiplayerAccountSession): Promise<MultiplayerAccountSession> {
   let linkedPlayerId = session.playerId;
   if (!linkedPlayerId) linkedPlayerId = await linkGuestMultiplayerProfile(session.accessToken).catch(() => undefined);
   const enriched = { ...session, ...(linkedPlayerId ? { playerId: linkedPlayerId } : {}) };
+  if (linkedPlayerId) {
+    const secret = await multiplayerSecret();
+    const account = await fetchMultiplayerAccount({ secret, accessToken: session.accessToken }).catch(() => undefined);
+    await hydrateAccountProfile(account?.profile).catch(() => undefined);
+  }
   await saveMultiplayerAccountSession(enriched);
   return enriched;
 }
@@ -52,7 +76,7 @@ export async function getMultiplayerAccessToken(): Promise<string | undefined> {
     const { data } = await supabaseClient().auth.getSession().catch(() => ({ data: { session: null } }));
     const session = data.session ? sessionFromSupabase(data.session) : undefined;
     if (session?.accessToken) {
-      void persistLinkedSession(session);
+      void saveMultiplayerAccountSession(session);
       return session.accessToken;
     }
   }
@@ -107,6 +131,7 @@ export async function linkGuestMultiplayerProfile(accessToken?: string): Promise
   if (!session?.accessToken) return undefined;
   const secret = await multiplayerSecret();
   const result = await linkMultiplayerAccount({ secret, accessToken: session.accessToken });
+  await hydrateAccountProfile(result.profile).catch(() => undefined);
   const existing = await loadMultiplayerAccountSession();
   if (existing) await saveMultiplayerAccountSession({ ...existing, playerId: result.account.playerId });
   return result.account.playerId;
@@ -117,6 +142,11 @@ export async function activateMultiplayerInviteReward(): Promise<void> {
   if (!accessToken) return;
   const secret = await multiplayerSecret();
   await activateMultiplayerInvite({ secret, accessToken });
+}
+
+export async function getLinkedMultiplayerAccessToken(): Promise<string | undefined> {
+  const [stored, accessToken] = await Promise.all([loadMultiplayerAccountSession(), getMultiplayerAccessToken()]);
+  return stored?.playerId ? accessToken : undefined;
 }
 
 export async function signOutMultiplayerAccount(): Promise<void> {
