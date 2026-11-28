@@ -5,11 +5,11 @@ import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import type { TrainerProfile } from "../types";
 import type { MultiplayerSettings } from "../store/multiplayer";
-import { createMultiplayerInvite, deleteMultiplayerAccount, fetchMultiplayerBlocks, fetchMultiplayerSocial, fetchMultiplayerStatus, redeemMultiplayerInvite, setMultiplayerBlock, type MultiplayerBlockedPlayer, type MultiplayerSocialState } from "../api";
-import * as Clipboard from "expo-clipboard";
-import { clearPendingInviteCode, loadMultiplayerSettings, loadPendingInviteCode, multiplayerSecret } from "../store/multiplayer";
+import { deleteMultiplayerAccount, fetchMultiplayerBlocks, fetchMultiplayerStatus, setMultiplayerBlock, type MultiplayerBlockedPlayer } from "../api";
+import { loadMultiplayerSettings, multiplayerSecret } from "../store/multiplayer";
 import { loadTrainerProfile } from "../store/trainer";
 import { accountSignInConfigured, initializeMultiplayerAccount, signInWithProvider, signOutMultiplayerAccount } from "../utils/accountAuth";
+import { FriendInvitePanel } from "./FriendInvitePanel";
 
 interface Props {
   profile: TrainerProfile;
@@ -52,12 +52,6 @@ function pickWebImage(): Promise<string | undefined> {
   });
 }
 
-function inviteLink(code: string): string {
-  const base = Platform.OS === "web" && typeof window !== "undefined"
-    ? `${window.location.origin}${window.location.pathname}`
-    : "https://birdgo.vercel.app/";
-  return `${base}?invite=${encodeURIComponent(code)}`;
-}
 
 export function MultiplayerProfileEditor({ profile, settings, onProfileChange, onSettingsChange }: Props) {
   const [busy, setBusy] = useState(false);
@@ -67,13 +61,11 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
   const [blockedPlayers, setBlockedPlayers] = useState<MultiplayerBlockedPlayer[]>([]);
   const [account, setAccount] = useState<MultiplayerAccountSession>();
   const [accountBusy, setAccountBusy] = useState(false);
-  const [social, setSocial] = useState<MultiplayerSocialState>();
-  const [inviteCode, setInviteCode] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    void initializeMultiplayerAccount().then(async (session) => { if (!cancelled && session) { setAccount(session); const secret=await multiplayerSecret(); fetchMultiplayerSocial({secret,accessToken:session.accessToken}).then((next)=>{if(!cancelled)setSocial(next)}).catch(()=>undefined); } }).catch(() => undefined);
+    void initializeMultiplayerAccount().then((session) => { if (!cancelled && session) setAccount(session); }).catch(() => undefined);
     void fetchMultiplayerStatus()
       .then(async (status) => {
         if (cancelled) return;
@@ -91,16 +83,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     return () => { cancelled = true; };
   }, []);
 
-  useEffect(() => {
-    if (Platform.OS !== "web" || typeof window === "undefined") return;
-    const queryCode = new URLSearchParams(window.location.search).get("invite");
-    void (async () => {
-      const code = queryCode ?? await loadPendingInviteCode();
-      if (code && /^[A-Za-z0-9_-]{8,32}$/.test(code)) {
-        setInviteCode(code);
-      }
-    })();
-  }, []);
+
 
   const preparePhoto = async (sourceUri: string) => {
     const dataUrl = await resizedAvatar(sourceUri, 192, 0.68) ?? await resizedAvatar(sourceUri, 128, 0.5);
@@ -176,7 +159,6 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       await deleteMultiplayerAccount({ secret, accessToken: account.accessToken });
       await signOutMultiplayerAccount();
       setAccount(undefined);
-      setSocial(undefined);
       setConfirmingDelete(false);
       setNotice("Multiplayer account deleted. Your local bird collection stays on this device.");
     } catch (deleteError) {
@@ -186,37 +168,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     }
   };
 
-  const inviteFriend = async () => {
-    if (!account) { setError("Sign in before inviting friends."); return; }
-    setAccountBusy(true);
-    setError(undefined);
-    setNotice(undefined);
-    try {
-      const secret = await multiplayerSecret();
-      const result = await createMultiplayerInvite({ secret, accessToken: account.accessToken });
-      setSocial((current) => ({ friends: current?.friends ?? [], rewards: current?.rewards ?? [], pendingInvite: result.invite }));
-      const copied = await Clipboard.setStringAsync(inviteLink(result.invite.code)).then(() => true).catch(() => false);
-      setNotice(copied ? "Single-use invite link copied. Your friend can redeem it after signing in." : "Single-use invite created. Copy the code shown below.");
-    } catch (inviteError) { setError(inviteError instanceof Error ? inviteError.message : "Could not create invite."); }
-    finally { setAccountBusy(false); }
-  };
 
-  const redeemInvite = async () => {
-    if (!account || !inviteCode.trim()) return;
-    setAccountBusy(true);
-    setError(undefined);
-    setNotice(undefined);
-    try {
-      const secret = await multiplayerSecret();
-      await redeemMultiplayerInvite({ secret, accessToken: account.accessToken }, inviteCode.trim());
-      setInviteCode("");
-      setSocial(await fetchMultiplayerSocial({ secret, accessToken: account.accessToken }));
-      if (Platform.OS === "web" && typeof window !== "undefined") window.history.replaceState({}, "", window.location.pathname);
-      await clearPendingInviteCode().catch(() => undefined);
-      setNotice("Friend added. Rewards unlock after their first capture.");
-    } catch (inviteError) { setError(inviteError instanceof Error ? inviteError.message : "Could not redeem invite."); }
-    finally { setAccountBusy(false); }
-  };
 
   const signOut = async () => {
     setAccountBusy(true);
@@ -255,19 +207,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
         </View> : <Text style={styles.accountUnavailable}>Account sign-in is not configured in this build yet.</Text>}
       </>}
     </View>
-    {account ? <View style={styles.accountCard}>
-      <Text style={styles.accountTitle}>Friends & rewards</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel="Copy friend invite code" disabled={accountBusy} onPress={() => void inviteFriend()}><Text style={styles.unblockText}>{social?.pendingInvite ? `Copy invite ${social.pendingInvite.code}` : "Invite a friend"}</Text></Pressable>
-      {social?.pendingInvite ? <Text style={styles.accountCopy}>Single-use code: {social.pendingInvite.code}</Text> : null}
-      <TextInput value={inviteCode} onChangeText={setInviteCode} placeholder="Redeem invite code" placeholderTextColor="#789086" style={styles.inviteInput} autoCapitalize="none" />
-      {inviteCode.trim() ? <Text style={styles.accountCopy}>{account ? "Invite code ready. Redeem it to add your friend." : "Invite code ready. Sign in, then redeem it to add your friend."}</Text> : null}
-      {inviteCode.trim() ? <Pressable accessibilityRole="button" accessibilityLabel="Redeem invite code" disabled={accountBusy} onPress={() => void redeemInvite()}><Text style={styles.unblockText}>Redeem invite</Text></Pressable> : null}
-      {social?.friends.length ? <View style={styles.friendList}>{social.friends.slice(0, 5).map((friend) => <View key={friend.playerId} style={styles.friendRow}>
-        <Text style={styles.friendName} numberOfLines={1}>{friend.displayName ?? "Birder"}</Text>
-        <Text style={styles.friendActivity} numberOfLines={1}>{friend.recentCapture ? `${friend.recentCapture.comName} · ${Math.max(1, Math.round((Date.now() - Date.parse(friend.recentCapture.capturedAt)) / 3600000))}h ago` : "No recent shared birds"}</Text>
-      </View>)}</View> : null}
-      {social?.rewards.includes("flocking-together") ? <Text style={styles.accountCopy}>Reward earned: Flocking Together</Text> : null}
-    </View> : null}
+    {account ? <FriendInvitePanel account={account} /> : null}
     <View style={styles.photoRow}>
       {Platform.OS === "web" ? createElement("input", {
         type: "file",
