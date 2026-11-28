@@ -262,8 +262,9 @@ export async function writePresence(secret: string, latitude: number, longitude:
 }
 
 function normalizeActivities(value: MultiplayerCaptureActivity | MultiplayerCaptureActivity[] | undefined): MultiplayerCaptureActivity[] {
-  if (Array.isArray(value)) return value.filter((entry) => entry && typeof entry.comName === "string").slice(0, 5);
-  return value && typeof value.comName === "string" ? [value] : [];
+  const entries = Array.isArray(value) ? value : value ? [value] : [];
+  const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+  return entries.filter((entry) => entry && typeof entry.comName === "string" && Date.parse(entry.capturedAt) >= cutoff).slice(0, 5);
 }
 
 export async function writeActivity(secret: string, input: { speciesCode?: unknown; comName?: unknown; sciName?: unknown; capturedAt?: unknown; latitude?: unknown; longitude?: unknown }): Promise<MultiplayerCaptureActivity | undefined> {

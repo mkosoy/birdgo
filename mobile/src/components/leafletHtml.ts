@@ -28,6 +28,8 @@ export function buildLeafletHtml(options: { apiBaseUrl?: string } = {}): string 
     .player-marker { width: 34px; height: 34px; background: linear-gradient(145deg, #7d64f2, #4633a7); border: 3px solid white; box-shadow: 0 0 0 2px rgba(125,100,242,.34), 0 3px 8px rgba(0,0,0,.3); overflow: hidden; color: white; font-size: 15px; font-weight: 900; }
     .player-marker.cluster { color: #fff; font-size: 14px; font-weight: 900; background: linear-gradient(145deg, #6b55d8, #372481) !important; }
     .player-marker img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+    .shared-capture-marker { width: 28px; height: 28px; background: linear-gradient(145deg, #48aa72, #267550); border: 2px solid #ffffff; box-shadow: 0 0 0 2px rgba(47,125,91,.34), 0 2px 7px rgba(0,0,0,.28); color: #fff; font-size: 15px; }
+    .shared-capture-popup-title { color: #173c2b; font-size: 14px; font-weight: 900; margin-bottom: 3px; }
     .player-popup { min-width: 205px; color: #173c2b; line-height: 1.35; }
     .player-popup-name { font-weight: 900; font-size: 15px; }
     .player-popup-copy { color: #53675a; font-size: 12px; margin-top: 3px; }
@@ -265,6 +267,12 @@ ${speciesAudioScript()}
         if (typeof player.avatarImage === 'string' && /^data:image.(jpeg|jpg|png|webp);base64,/.test(player.avatarImage)) return escapeHtml((player.displayName || 'B').trim().charAt(0).toUpperCase() || 'B') + '<img src="' + escapeHtml(player.avatarImage) + '" alt="" onerror="this.remove()" />';
         return escapeHtml((player.displayName || 'B').trim().charAt(0).toUpperCase() || 'B');
       }
+      function sharedCapturePopupHtml(player, capture) {
+        return '<div class="player-popup"><div class="shared-capture-popup-title">' + escapeHtml(capture.comName || 'Bird') + '</div>'
+          + '<div class="player-popup-copy">Reported by ' + escapeHtml(player.displayName || 'a birder') + '</div>'
+          + '<div class="player-popup-copy">Honor-system report · approximate 1km area · not guaranteed present.</div>'
+          + '</div>';
+      }
       function playerGroupPopupHtml(players) {
         if (players.length === 1) return playerPopupHtml(players[0]);
         return '<div class="player-popup"><div class="player-popup-name">' + players.length + ' birders nearby</div>'
@@ -291,6 +299,22 @@ ${speciesAudioScript()}
             icon: L.divIcon({ className: '', html: '<div class="player-marker' + (clustered ? ' cluster' : '') + '" style="background:' + escapeHtml(primary.avatarColor || '#7d64f2') + '">' + (clustered ? group.players.length : playerMarkerHtml(primary)) + '</div>', iconSize: [34, 34], iconAnchor: [17, 17] })
           });
           marker.bindPopup(L.popup({ maxWidth: 280 }).setContent(playerGroupPopupHtml(group.players)));
+          marker.addTo(playersLayer);
+        });
+        var sharedCaptures = [];
+        groups.forEach(function (group) {
+          group.players.forEach(function (player) {
+            var capture = (player.recentCaptures || (player.recentCapture ? [player.recentCapture] : []))[0];
+            if (!capture || typeof capture.latitude !== 'number' || typeof capture.longitude !== 'number') return;
+            var capturedMs = new Date(capture.capturedAt).getTime();
+            if (!isNaN(capturedMs) && Date.now() - capturedMs <= 2 * 60 * 60 * 1000) sharedCaptures.push({ player: player, capture: capture, capturedMs: capturedMs });
+          });
+        });
+        sharedCaptures.sort(function (left, right) { return right.capturedMs - left.capturedMs; }).slice(0, 3).forEach(function (entry) {
+          var marker = L.marker([entry.capture.latitude, entry.capture.longitude], {
+            icon: L.divIcon({ className: '', html: '<div class="player-marker shared-capture-marker">🐦</div>', iconSize: [28, 28], iconAnchor: [14, 14] })
+          });
+          marker.bindPopup(L.popup({ maxWidth: 270 }).setContent(sharedCapturePopupHtml(entry.player, entry.capture)));
           marker.addTo(playersLayer);
         });
       }

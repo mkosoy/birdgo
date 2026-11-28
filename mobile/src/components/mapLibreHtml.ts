@@ -105,6 +105,8 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
     .player-marker .cluster-count { color: #fff; font-size: 14px; font-weight: 900; }
     .player-marker img, .user-marker img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
     .player-marker span, .user-marker span { position: relative; z-index: 0; font-size: 15px; font-weight: 900; }
+    .shared-capture-marker { position: absolute; width: 28px; height: 28px; background: linear-gradient(145deg, #48aa72, #267550); border: 2px solid #ffffff; box-shadow: 0 0 0 2px rgba(47,125,91,.34), 0 2px 7px rgba(0,0,0,.28); cursor: pointer; color: #fff; overflow: hidden; }
+    .shared-capture-popup-title { color: #173c2b; font-size: 14px; font-weight: 900; margin-bottom: 3px; }
     .player-popup { min-width: 210px; color: #173c2b; }
     .player-popup-name { font-weight: 900; font-size: 15px; margin-bottom: 3px; }
     .player-popup-copy { color: #53675a; font-size: 12px; line-height: 16px; margin-top: 3px; }
@@ -705,6 +707,20 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
         var radius = 0.00011 + (hash % 4) * 0.000035;
         return { latitude: player.latitude + Math.cos(angle) * radius, longitude: player.longitude + Math.sin(angle) * radius };
       }
+      function sharedCapturePopupHtml(player, capture) {
+        return '<div class="player-popup"><div class="shared-capture-popup-title">' + escapeHtml(capture.comName || 'Bird') + '</div>'
+          + '<div class="player-popup-copy">Reported by ' + escapeHtml(player.displayName || 'a birder') + '</div>'
+          + '<div class="player-popup-copy">Honor-system report · approximate 1km area · not guaranteed present.</div>'
+          + '</div>';
+      }
+      function openSharedCapturePopup(player, capture) {
+        if (currentPopup) currentPopup.remove();
+        currentPopupBirdId = null;
+        currentPopup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: '270px' })
+          .setLngLat([capture.longitude, capture.latitude])
+          .setHTML(sharedCapturePopupHtml(player, capture))
+          .addTo(map);
+      }
       function playerGroupPopupHtml(players) {
         if (players.length === 1) return playerPopupHtml(players[0]);
         return '<div class="player-popup"><div class="player-popup-name">' + players.length + ' birders nearby</div>'
@@ -753,6 +769,30 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
           element.onclick = function (event) {
             event.stopPropagation();
             openPlayerPopup(group.players, coordinates);
+          };
+          playerMarkers.push(marker);
+        });
+        var sharedCaptures = [];
+        groups.forEach(function (group) {
+          group.players.forEach(function (player) {
+            var capture = (player.recentCaptures || (player.recentCapture ? [player.recentCapture] : []))[0];
+            if (!capture || typeof capture.latitude !== 'number' || typeof capture.longitude !== 'number') return;
+            var capturedMs = new Date(capture.capturedAt).getTime();
+            if (!isNaN(capturedMs) && Date.now() - capturedMs <= 2 * 60 * 60 * 1000) sharedCaptures.push({ player: player, capture: capture, capturedMs: capturedMs });
+          });
+        });
+        sharedCaptures.sort(function (left, right) { return right.capturedMs - left.capturedMs; }).slice(0, 3).forEach(function (entry) {
+          var element = document.createElement('div');
+          element.className = 'player-marker shared-capture-marker';
+          element.innerHTML = birdGlyph();
+          element.title = entry.capture.comName || 'Shared bird report';
+          var marker = new maplibregl.Marker({ element: element })
+            .setLngLat([entry.capture.longitude, entry.capture.latitude])
+            .addTo(map);
+          element.style.pointerEvents = 'auto';
+          element.onclick = function (event) {
+            event.stopPropagation();
+            openSharedCapturePopup(entry.player, entry.capture);
           };
           playerMarkers.push(marker);
         });
