@@ -5,12 +5,15 @@ import { useFocusEffect } from "@react-navigation/native";
 import { useCollection } from "../hooks/useCollection";
 import { useTrainerProfile } from "../hooks/useTrainerProfile";
 import { releaseCaptures } from "../store/collection";
+import { defaultMultiplayerSettings, loadMultiplayerSettings, saveMultiplayerSettings, type MultiplayerSettings } from "../store/multiplayer";
+import { syncMultiplayerProfile } from "../utils/multiplayerShare";
 import { BackupRestoreCard } from "../components/BackupRestoreCard";
 import { Bird3DPreview } from "../components/Bird3DPreview";
 import { DailyQuests } from "../components/DailyQuests";
 import { EarTrainingQuiz } from "../components/EarTrainingQuiz";
 import { SpeciesGuide } from "../components/SpeciesGuide";
 import { TrainerAvatar } from "../components/TrainerAvatar";
+import { MultiplayerProfileEditor } from "../components/MultiplayerProfileEditor";
 import { buildBirdBadges, buildSpeciesDex, levelForXp, RARITY_COLORS, RARITY_ORDER, type SpeciesDexEntry } from "../utils/progression";
 import type { CaptureRecord, TrainerAccessory, TrainerProfile } from "../types";
 
@@ -56,6 +59,7 @@ export function DexScreen() {
   const [customizing, setCustomizing] = useState(false);
   const [detailUsesModel, setDetailUsesModel] = useState(false);
   const [trainerDraft, setTrainerDraft] = useState<TrainerProfile>(trainer);
+  const [multiplayerDraft, setMultiplayerDraft] = useState<MultiplayerSettings>(defaultMultiplayerSettings);
   const [selected, setSelected] = useState<SpeciesDexEntry>();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "captured" | "seen" | "rare">("all");
@@ -139,7 +143,7 @@ export function DexScreen() {
       <View style={styles.levelBlock}>
         <Text style={styles.levelLabel}>Level</Text>
         <Text style={styles.level}>{progress.level}</Text>
-        <Pressable accessibilityRole="button" style={styles.customizeButton} onPress={() => { setTrainerDraft(trainer); setCustomizing(true); }}><Text style={styles.customizeText}>Customize</Text></Pressable>
+        <Pressable accessibilityRole="button" style={styles.customizeButton} onPress={() => { setTrainerDraft(trainer); void loadMultiplayerSettings().then((settings) => { setMultiplayerDraft(settings); setCustomizing(true); }); }}><Text style={styles.customizeText}>Customize</Text></Pressable>
       </View>
     </View>
     <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${Math.round(progress.progress * 100)}%` }]} /></View>
@@ -388,9 +392,17 @@ export function DexScreen() {
             <View style={styles.choiceRow}>{ACCENT_COLORS.map((color) => <Pressable key={color} accessibilityLabel={`Accent color ${color}`} style={[styles.colorChoice, { backgroundColor: color }, trainerDraft.accentColor === color && styles.choiceSelected]} onPress={() => setTrainerDraft((current) => ({ ...current, accentColor: color }))} />)}</View>
             <Text style={styles.choiceLabel}>Gear</Text>
             <View style={styles.choiceRow}>{ACCESSORIES.map((choice) => <Pressable key={choice.value} style={[styles.accessoryChoice, trainerDraft.accessory === choice.value && styles.accessorySelected]} onPress={() => setTrainerDraft((current) => ({ ...current, accessory: choice.value }))}><Text style={styles.accessoryText}>{choice.label}</Text></Pressable>)}</View>
+            <MultiplayerProfileEditor profile={trainerDraft} settings={multiplayerDraft} onProfileChange={setTrainerDraft} onSettingsChange={setMultiplayerDraft} />
             <View style={styles.modalActions}>
               <Pressable accessibilityRole="button" style={styles.modalKeep} onPress={() => setCustomizing(false)}><Text>Cancel</Text></Pressable>
-              <Pressable accessibilityRole="button" style={styles.saveButton} onPress={() => { void saveTrainer(trainerDraft).then(() => setCustomizing(false)); }}><Text style={styles.saveButtonText}>Save</Text></Pressable>
+              <Pressable accessibilityRole="button" style={styles.saveButton} onPress={() => {
+                void (async () => {
+                  const saved = await saveTrainer(trainerDraft);
+                  await saveMultiplayerSettings(multiplayerDraft);
+                  await syncMultiplayerProfile(saved, multiplayerDraft);
+                  setCustomizing(false);
+                })();
+              }}><Text style={styles.saveButtonText}>Save</Text></Pressable>
             </View>
           </ScrollView>
         </View>

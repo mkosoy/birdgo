@@ -5,6 +5,44 @@ export interface TrainerProfile {
   avatarColor: string;
   accentColor: string;
   accessory: TrainerAccessory;
+  avatarImage?: string;
+}
+
+export interface MultiplayerProfile {
+  playerId: string;
+  displayName: string;
+  avatarColor: string;
+  accentColor: string;
+  accessory: TrainerAccessory;
+  avatarImage?: string;
+  bio?: string;
+  sharePresence: boolean;
+  shareActivity: boolean;
+  updatedAt: string;
+}
+
+export interface MultiplayerCaptureActivity {
+  speciesCode: string;
+  comName: string;
+  sciName?: string;
+  capturedAt: string;
+  latitude: number;
+  longitude: number;
+  precisionMeters: number;
+}
+
+export interface MultiplayerPresence {
+  playerId: string;
+  latitude: number;
+  longitude: number;
+  precisionMeters: number;
+  lastSeenAt: string;
+}
+
+export interface NearbyPlayer {
+  profile: Omit<MultiplayerProfile, "sharePresence" | "shareActivity">;
+  presence: MultiplayerPresence;
+  recentCapture?: MultiplayerCaptureActivity;
 }
 
 export type WeatherCondition = "clear" | "cloudy" | "rain" | "snow" | "fog" | "storm";
