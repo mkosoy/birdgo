@@ -58,7 +58,7 @@ export interface MultiplayerProfileInput {
   shareActivity?: unknown;
 }
 
-const PRESENCE_TTL_MS = 5 * 60 * 1000;
+const PRESENCE_TTL_MS = 3 * 60 * 1000;
 const PRESENCE_PRECISION_METERS = 250;
 const ACTIVITY_PRECISION_METERS = 1000;
 const AVATAR_MAX_CHARS = 120_000;
