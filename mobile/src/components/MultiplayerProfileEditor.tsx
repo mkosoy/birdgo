@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { createElement, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
@@ -60,6 +60,15 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     return () => { cancelled = true; };
   }, []);
 
+  const preparePhoto = async (sourceUri: string) => {
+    const dataUrl = await resizedAvatar(sourceUri, 192, 0.68) ?? await resizedAvatar(sourceUri, 128, 0.5);
+    if (!dataUrl) {
+      setError("That photo is still too large after resizing. Try a simpler crop.");
+      return;
+    }
+    onProfileChange({ ...profile, avatarImage: dataUrl });
+  };
+
   const choosePhoto = async () => {
     if (busy) return;
     setBusy(true);
@@ -83,12 +92,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
         sourceUri = selected.canceled ? undefined : selected.assets?.[0]?.uri;
       }
       if (!sourceUri) return;
-      const dataUrl = await resizedAvatar(sourceUri, 192, 0.68) ?? await resizedAvatar(sourceUri, 128, 0.5);
-      if (!dataUrl) {
-        setError("That photo is still too large after resizing. Try a simpler crop.");
-        return;
-      }
-      onProfileChange({ ...profile, avatarImage: dataUrl });
+      await preparePhoto(sourceUri);
     } catch {
       setError("Could not prepare that photo. Try another image.");
     } finally {
@@ -100,9 +104,34 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
     <Text style={styles.sectionTitle}>Multiplayer profile</Text>
     <Text style={styles.copy}>Nearby players can see this profile, your approximate area, and birds you choose to share. Locations are rounded before leaving BirdGo.</Text>
     <View style={styles.photoRow}>
-      <Pressable accessibilityRole="button" style={styles.photoButton} onPress={() => void choosePhoto()}>
+      {Platform.OS === "web" ? createElement("input", {
+        type: "file",
+        accept: "image/jpeg,image/png,image/webp",
+        "aria-label": profile.avatarImage ? "Change profile photo" : "Add profile photo",
+        style: { maxWidth: 230, minHeight: 42, color: "#173c2b" },
+        onChange: (event: Event) => {
+          const file = (event.target as HTMLInputElement).files?.[0];
+          if (!file || busy) return;
+          setBusy(true);
+          setError(undefined);
+          const reader = new FileReader();
+          reader.onload = () => {
+            void (async () => {
+              try {
+                if (typeof reader.result === "string") await preparePhoto(reader.result);
+              } catch {
+                setError("Could not prepare that photo. Try another image.");
+              } finally {
+                setBusy(false);
+              }
+            })();
+          };
+          reader.onerror = () => { setError("Could not read that photo."); setBusy(false); };
+          reader.readAsDataURL(file);
+        },
+      }) : <Pressable accessibilityRole="button" style={styles.photoButton} onPress={() => void choosePhoto()}>
         {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.photoButtonText}>{profile.avatarImage ? "Change photo" : "Add photo"}</Text>}
-      </Pressable>
+      </Pressable>}
       {profile.avatarImage ? <Pressable accessibilityRole="button" style={styles.removeButton} onPress={() => onProfileChange({ ...profile, avatarImage: undefined })}><Text style={styles.removeText}>Remove</Text></Pressable> : null}
     </View>
     {error ? <Text style={styles.error}>{error}</Text> : null}
