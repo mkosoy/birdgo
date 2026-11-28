@@ -61,7 +61,7 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
     @keyframes rain-fall { from { background-position: 0 -30px; } to { background-position: -28px 54px; } }
     @keyframes snow-fall { from { background-position: 0 -80px, 0 -40px; } to { background-position: 24px 180px, -14px 150px; } }
     @keyframes fog-drift { from { transform: translateX(-6%); } to { transform: translateX(6%); } }
-    .bird-marker, .user-marker { display: flex; align-items: center; justify-content: center; border-radius: 50%; color: white; font-size: 18px; font-weight: bold; }
+    .bird-marker, .user-marker, .player-marker { display: flex; align-items: center; justify-content: center; border-radius: 50%; color: white; font-size: 18px; font-weight: bold; }
     .bird-marker { position: absolute; width: 42px; height: 42px; background: linear-gradient(145deg, #39a874, #23684d); border: 3px solid white; cursor: pointer; box-shadow: 0 3px 9px rgba(0,0,0,.32); --presence-scale: 1; }
     .bird-marker::after { content: ''; position: absolute; left: calc(50% - 19px); bottom: -10px; width: 38px; height: 12px; border-radius: 50%; background: rgba(12,35,27,.42); filter: blur(1.5px); transform: scale(var(--presence-scale)); transform-origin: center; pointer-events: none; }
     @keyframes skyfriendArrive { 0% { opacity: 0; filter: brightness(2.2) saturate(1.6); } 55% { opacity: 1; filter: brightness(1.45) saturate(1.35); } 100% { opacity: 1; filter: none; } }
@@ -101,6 +101,8 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
     .nb-row.prismatic .nb-go { background: linear-gradient(135deg, #d6a525, #735eea); }
     .player-marker { position: absolute; width: 32px; height: 32px; background: linear-gradient(145deg, #7d64f2, #4633a7); border: 2px solid white; box-shadow: 0 0 0 3px rgba(125,100,242,.62), 0 3px 9px rgba(0,0,0,.32); cursor: pointer; overflow: hidden; }
     .player-marker::after { content: ''; position: absolute; left: calc(50% - 17px); bottom: -9px; width: 34px; height: 10px; border-radius: 50%; background: rgba(26,20,66,.34); filter: blur(1.2px); pointer-events: none; }
+    .player-marker.cluster { background: linear-gradient(145deg, #6b55d8, #372481) !important; }
+    .player-marker .cluster-count { color: #fff; font-size: 14px; font-weight: 900; }
     .player-marker img, .user-marker img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
     .player-marker span, .user-marker span { position: relative; z-index: 0; font-size: 15px; font-weight: 900; }
     .player-popup { min-width: 210px; color: #173c2b; }
@@ -703,12 +705,22 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
         var radius = 0.00011 + (hash % 4) * 0.000035;
         return { latitude: player.latitude + Math.cos(angle) * radius, longitude: player.longitude + Math.sin(angle) * radius };
       }
-      function openPlayerPopup(player, coordinates) {
+      function playerGroupPopupHtml(players) {
+        if (players.length === 1) return playerPopupHtml(players[0]);
+        return '<div class="player-popup"><div class="player-popup-name">' + players.length + ' birders nearby</div>'
+          + '<div class="player-popup-copy">Approximate shared area only — exact locations are not shown.</div>'
+          + players.slice(0, 5).map(function (player) {
+              var capture = (player.recentCaptures || (player.recentCapture ? [player.recentCapture] : []))[0];
+              return '<div class="player-popup-bird">' + escapeHtml(player.displayName || 'Birder') + (capture ? ' · saw ' + escapeHtml(capture.comName || 'a bird') : '') + '</div>';
+            }).join('')
+          + '</div>';
+      }
+      function openPlayerPopup(players, coordinates) {
         if (currentPopup) currentPopup.remove();
         currentPopupBirdId = null;
         currentPopup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: '280px' })
           .setLngLat([coordinates.longitude, coordinates.latitude])
-          .setHTML(playerPopupHtml(player))
+          .setHTML(playerGroupPopupHtml(players))
           .addTo(map);
       }
       function renderPlayers(players) {
@@ -718,20 +730,29 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
         lastPlayerRenderSignature = signature;
         playerMarkers.forEach(function (marker) { marker.remove(); });
         playerMarkers = [];
-        list.slice(0, 20).forEach(function (player, index) {
-          var coordinates = playerOffset(player, index);
+        var groups = [];
+        list.slice(0, 30).forEach(function (player) {
+          var key = player.latitude.toFixed(5) + ':' + player.longitude.toFixed(5);
+          var existing = groups.find(function (group) { return group.key === key; });
+          if (existing) existing.players.push(player);
+          else groups.push({ key: key, latitude: player.latitude, longitude: player.longitude, players: [player] });
+        });
+        groups.slice(0, 20).forEach(function (group) {
+          var primary = group.players[0];
+          var clustered = group.players.length > 1;
+          var coordinates = { latitude: group.latitude, longitude: group.longitude };
           var element = document.createElement('div');
-          element.className = 'player-marker';
-          element.style.background = safeSvgColor(player.avatarColor, '#7d64f2');
-          element.innerHTML = personGlyph(player);
-          element.title = player.displayName || 'Nearby birder';
+          element.className = 'player-marker' + (clustered ? ' cluster' : '');
+          element.style.background = safeSvgColor(primary.avatarColor, '#7d64f2');
+          element.innerHTML = clustered ? '<span class="cluster-count">' + group.players.length + '</span>' : personGlyph(primary);
+          element.title = clustered ? group.players.length + ' nearby birders' : primary.displayName || 'Nearby birder';
           var marker = new maplibregl.Marker({ element: element })
             .setLngLat([coordinates.longitude, coordinates.latitude])
             .addTo(map);
           element.style.pointerEvents = 'auto';
           element.onclick = function (event) {
             event.stopPropagation();
-            openPlayerPopup(player, coordinates);
+            openPlayerPopup(group.players, coordinates);
           };
           playerMarkers.push(marker);
         });

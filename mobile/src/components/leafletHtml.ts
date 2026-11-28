@@ -10,7 +10,7 @@ export function buildLeafletHtml(options: { apiBaseUrl?: string } = {}): string 
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
   <style>
     html, body, #map { width: 100%; height: 100%; margin: 0; padding: 0; }
-    .bird-marker, .user-marker { display: flex; align-items: center; justify-content: center; border-radius: 50%; color: white; font-size: 18px; font-weight: bold; }
+    .bird-marker, .user-marker, .player-marker { display: flex; align-items: center; justify-content: center; border-radius: 50%; color: white; font-size: 18px; font-weight: bold; }
     @keyframes birdBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
     @keyframes skyfriendArrive { 0% { opacity: 0; filter: brightness(2.2) saturate(1.6); } 55% { opacity: 1; filter: brightness(1.45) saturate(1.35); } 100% { opacity: 1; filter: none; } }
     .bird-marker { position: relative; width: 32px; height: 32px; background: #2f7d5b; border: 2px solid white; }
@@ -26,6 +26,7 @@ export function buildLeafletHtml(options: { apiBaseUrl?: string } = {}): string 
     .skyfriend-tag { display: inline-block; margin-left: 6px; padding: 2px 7px; border-radius: 10px; background: linear-gradient(135deg, #735eea, #29bedd); color: white; font-size: 10px; font-weight: 900; vertical-align: middle; }
     .user-marker { position: relative; width: 22px; height: 22px; background: #2878d1; border: 3px solid white; box-shadow: 0 0 0 2px #2878d1; }
     .player-marker { width: 34px; height: 34px; background: linear-gradient(145deg, #7d64f2, #4633a7); border: 3px solid white; box-shadow: 0 0 0 2px rgba(125,100,242,.34), 0 3px 8px rgba(0,0,0,.3); overflow: hidden; color: white; font-size: 15px; font-weight: 900; }
+    .player-marker.cluster { color: #fff; font-size: 14px; font-weight: 900; background: linear-gradient(145deg, #6b55d8, #372481) !important; }
     .player-marker img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
     .player-popup { min-width: 205px; color: #173c2b; line-height: 1.35; }
     .player-popup-name { font-weight: 900; font-size: 15px; }
@@ -264,14 +265,32 @@ ${speciesAudioScript()}
         if (typeof player.avatarImage === 'string' && /^data:image.(jpeg|jpg|png|webp);base64,/.test(player.avatarImage)) return escapeHtml((player.displayName || 'B').trim().charAt(0).toUpperCase() || 'B') + '<img src="' + escapeHtml(player.avatarImage) + '" alt="" onerror="this.remove()" />';
         return escapeHtml((player.displayName || 'B').trim().charAt(0).toUpperCase() || 'B');
       }
+      function playerGroupPopupHtml(players) {
+        if (players.length === 1) return playerPopupHtml(players[0]);
+        return '<div class="player-popup"><div class="player-popup-name">' + players.length + ' birders nearby</div>'
+          + '<div class="player-popup-copy">Approximate shared area only — exact locations are not shown.</div>'
+          + players.slice(0, 5).map(function (player) {
+              var capture = (player.recentCaptures || (player.recentCapture ? [player.recentCapture] : []))[0];
+              return '<div class="player-popup-bird">' + escapeHtml(player.displayName || 'Birder') + (capture ? ' · saw ' + escapeHtml(capture.comName || 'a bird') : '') + '</div>';
+            }).join('')
+          + '</div>';
+      }
       function renderPlayers() {
         playersLayer.clearLayers();
-        latestPlayers.slice(0, 20).forEach(function (player, index) {
-          var coordinates = playerOffset(player, index);
-          var marker = L.marker([coordinates.latitude, coordinates.longitude], {
-            icon: L.divIcon({ className: '', html: '<div class="player-marker" style="background:' + escapeHtml(player.avatarColor || '#7d64f2') + '">' + playerMarkerHtml(player) + '</div>', iconSize: [34, 34], iconAnchor: [17, 17] })
+        var groups = [];
+        latestPlayers.slice(0, 30).forEach(function (player) {
+          var key = player.latitude.toFixed(5) + ':' + player.longitude.toFixed(5);
+          var existing = groups.find(function (group) { return group.key === key; });
+          if (existing) existing.players.push(player);
+          else groups.push({ key: key, latitude: player.latitude, longitude: player.longitude, players: [player] });
+        });
+        groups.slice(0, 20).forEach(function (group) {
+          var primary = group.players[0];
+          var clustered = group.players.length > 1;
+          var marker = L.marker([group.latitude, group.longitude], {
+            icon: L.divIcon({ className: '', html: '<div class="player-marker' + (clustered ? ' cluster' : '') + '" style="background:' + escapeHtml(primary.avatarColor || '#7d64f2') + '">' + (clustered ? group.players.length : playerMarkerHtml(primary)) + '</div>', iconSize: [34, 34], iconAnchor: [17, 17] })
           });
-          marker.bindPopup(L.popup({ maxWidth: 280 }).setContent(playerPopupHtml(player)));
+          marker.bindPopup(L.popup({ maxWidth: 280 }).setContent(playerGroupPopupHtml(group.players)));
           marker.addTo(playersLayer);
         });
       }
