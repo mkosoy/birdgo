@@ -25,6 +25,7 @@ export function sanitizeTrainerProfile(value?: Partial<TrainerProfile>): Trainer
     accentColor: validAccentColors.has(value?.accentColor ?? "") ? value?.accentColor as string : defaultTrainerProfile.accentColor,
     accessory: validAccessories.has(value?.accessory as TrainerAccessory) ? value?.accessory as TrainerAccessory : defaultTrainerProfile.accessory,
     ...(validAvatarImage(value?.avatarImage) ? { avatarImage: value.avatarImage } : {}),
+    ...(typeof value?.bio === "string" && value.bio.trim() ? { bio: value.bio.trim().slice(0, 120) } : {}),
   };
 }
 

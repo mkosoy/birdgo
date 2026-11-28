@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, AppState, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as Location from "expo-location";
 import * as Notifications from "expo-notifications";
 import Ionicons from "@expo/vector-icons/Ionicons";
@@ -115,6 +115,8 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
   const { trainer, refresh: refreshTrainer } = useTrainerProfile();
   const [nearbyPlayers, setNearbyPlayers] = useState<NearbyPlayer[]>([]);
   const [playersOpen, setPlayersOpen] = useState(false);
+  const [hideCandidate, setHideCandidate] = useState<NearbyPlayer>();
+  const [hideError, setHideError] = useState<string>();
   const [multiplayerNotice, setMultiplayerNotice] = useState(false);
   const { saveSeen, captures, skyfriends, saveSkyfriend, refresh: refreshCollection } = useCollection();
   const collectingSkyfriends = useRef(new Set<string>());
@@ -851,27 +853,23 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
   };
 
   const hideNearbyPlayer = useCallback((player: NearbyPlayer) => {
-    const performHide = async () => {
-      try {
-        const secret = await multiplayerSecret();
-        await setMultiplayerBlock(secret, player.profile.playerId, true);
-        setNearbyPlayers((current) => current.filter((entry) => entry.profile.playerId !== player.profile.playerId));
-      } catch {
-        const message = "Could not hide that birder right now.";
-        if (Platform.OS === "web") window.alert(message);
-        else Alert.alert("Hide unavailable", message);
-      }
-    };
-    const message = "You will stop seeing each other nearby. You can undo this in Customize → Multiplayer profile.";
-    if (Platform.OS === "web") {
-      if (window.confirm(`Hide ${player.profile.displayName}?\n\n${message}`)) void performHide();
-    } else {
-      Alert.alert(`Hide ${player.profile.displayName}?`, message, [
-        { text: "Cancel", style: "cancel" },
-        { text: "Hide", style: "destructive", onPress: () => void performHide() },
-      ]);
-    }
+    setHideError(undefined);
+    setHideCandidate(player);
   }, []);
+
+  const confirmHidePlayer = useCallback(async () => {
+    const player = hideCandidate;
+    if (!player) return;
+    try {
+      const secret = await multiplayerSecret();
+      await setMultiplayerBlock(secret, player.profile.playerId, true);
+      setNearbyPlayers((current) => current.filter((entry) => entry.profile.playerId !== player.profile.playerId));
+      setHideCandidate(undefined);
+      setHideError(undefined);
+    } catch {
+      setHideError("Could not hide that birder right now.");
+    }
+  }, [hideCandidate]);
 
   return (
     <View style={styles.container}>
@@ -1057,6 +1055,19 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
         />
       )}
       {playersOpen ? <NearbyPlayersModal players={nearbyPlayers} onClose={() => setPlayersOpen(false)} onHidePlayer={hideNearbyPlayer} /> : null}
+      {hideCandidate ? <Modal visible transparent animationType="fade" onRequestClose={() => setHideCandidate(undefined)}>
+        <View style={styles.hideBackdrop}>
+          <View style={styles.hideCard}>
+            <Text style={styles.hideTitle}>Hide {hideCandidate.profile.displayName}?</Text>
+            <Text style={styles.hideCopy}>You will stop seeing each other nearby. You can undo this in Customize → Multiplayer profile.</Text>
+            {hideError ? <Text style={styles.hideError}>{hideError}</Text> : null}
+            <View style={styles.hideActions}>
+              <Pressable accessibilityRole="button" style={styles.hideCancel} onPress={() => { setHideCandidate(undefined); setHideError(undefined); }}><Text style={styles.hideCancelText}>Cancel</Text></Pressable>
+              <Pressable accessibilityRole="button" style={styles.hideConfirm} onPress={() => void confirmHidePlayer()}><Text style={styles.hideConfirmText}>Hide</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal> : null}
       {guideTarget && (
         <Modal visible transparent animationType="slide" onRequestClose={() => setGuideTarget(undefined)}>
           <View style={styles.guideBackdrop}>
@@ -1140,6 +1151,16 @@ const styles = StyleSheet.create({
   multiplayerNoticePrimaryText: { color: "#fff", fontWeight: "900", fontSize: 12 },
   multiplayerNoticeSecondary: { minHeight: 38, borderRadius: 19, paddingHorizontal: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#e3eee5" },
   multiplayerNoticeSecondaryText: { color: "#2f7d5b", fontWeight: "900", fontSize: 12 },
+  hideBackdrop: { flex: 1, backgroundColor: "rgba(6,24,16,.48)", alignItems: "center", justifyContent: "center", padding: 24 },
+  hideCard: { width: "100%", maxWidth: 350, backgroundColor: "#f7fbf5", borderRadius: 18, padding: 18 },
+  hideTitle: { color: "#173c2b", fontSize: 18, fontWeight: "900" },
+  hideCopy: { color: "#52665a", fontSize: 13, lineHeight: 18, marginTop: 7 },
+  hideError: { color: "#9a3d3d", fontSize: 12, fontWeight: "800", marginTop: 8 },
+  hideActions: { flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 16 },
+  hideCancel: { minHeight: 40, paddingHorizontal: 14, alignItems: "center", justifyContent: "center" },
+  hideCancelText: { color: "#52665a", fontWeight: "800" },
+  hideConfirm: { minHeight: 40, paddingHorizontal: 16, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "#9a3d3d" },
+  hideConfirmText: { color: "#fff", fontWeight: "900" },
   empty: { position: "absolute", top: "42%", left: 35, right: 35, backgroundColor: "#ffffffe8", padding: 16, borderRadius: 12 },
   emptyText: { textAlign: "center", color: "#555" },
   actionRail: { position: "absolute", right: 14, gap: 10, alignItems: "center" },

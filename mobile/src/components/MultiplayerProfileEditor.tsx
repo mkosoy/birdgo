@@ -157,6 +157,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       </Pressable>}
       {profile.avatarImage ? <Pressable accessibilityRole="button" style={styles.removeButton} onPress={() => onProfileChange({ ...profile, avatarImage: undefined })}><Text style={styles.removeText}>Remove</Text></Pressable> : null}
     </View>
+    <Text style={styles.toggleTitle}>Bio · visible to nearby birders</Text>
     <TextInput
       value={profile.bio ?? ""}
       onChangeText={(bio) => onProfileChange({ ...profile, bio: bio.slice(0, 120) })}
