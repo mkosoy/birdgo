@@ -4,7 +4,8 @@ import * as ImagePicker from "expo-image-picker";
 import * as ImageManipulator from "expo-image-manipulator";
 import type { TrainerProfile } from "../types";
 import type { MultiplayerSettings } from "../store/multiplayer";
-import { fetchMultiplayerStatus } from "../api";
+import { fetchMultiplayerBlocks, fetchMultiplayerStatus, setMultiplayerBlock, type MultiplayerBlockedPlayer } from "../api";
+import { multiplayerSecret } from "../store/multiplayer";
 
 interface Props {
   profile: TrainerProfile;
@@ -51,11 +52,23 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [available, setAvailable] = useState<boolean>();
+  const [blockedPlayers, setBlockedPlayers] = useState<MultiplayerBlockedPlayer[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     void fetchMultiplayerStatus()
-      .then((status) => { if (!cancelled) setAvailable(status.enabled); })
+      .then(async (status) => {
+        if (cancelled) return;
+        setAvailable(status.enabled);
+        if (!status.enabled) return;
+        try {
+          const secret = await multiplayerSecret();
+          const response = await fetchMultiplayerBlocks(secret);
+          if (!cancelled) setBlockedPlayers(Array.isArray(response.blocks) ? response.blocks : []);
+        } catch {
+          if (!cancelled) setBlockedPlayers([]);
+        }
+      })
       .catch(() => { if (!cancelled) setAvailable(false); });
     return () => { cancelled = true; };
   }, []);
@@ -97,6 +110,16 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       setError("Could not prepare that photo. Try another image.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const unblockPlayer = async (player: MultiplayerBlockedPlayer) => {
+    try {
+      const secret = await multiplayerSecret();
+      await setMultiplayerBlock(secret, player.playerId, false);
+      setBlockedPlayers((current) => current.filter((entry) => entry.playerId !== player.playerId));
+    } catch {
+      setError("Could not update blocked players right now.");
     }
   };
 
@@ -154,6 +177,13 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       <View style={styles.toggleCopy}><Text style={styles.toggleTitle}>Share recent birds</Text><Text style={styles.toggleText}>Show your latest captured species with an approximate 1km area.</Text></View>
       <Switch value={settings.shareActivity} onValueChange={(shareActivity) => onSettingsChange({ ...settings, shareActivity })} />
     </View>
+    {blockedPlayers.length ? <View style={styles.blockedSection}>
+      <Text style={styles.toggleTitle}>Hidden birders</Text>
+      {blockedPlayers.map((player) => <View key={player.playerId} style={styles.blockedRow}>
+        <Text style={styles.blockedName} numberOfLines={1}>{player.displayName ?? "Birder"}</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Show ${player.displayName ?? "birder"} nearby again`} hitSlop={8} onPress={() => void unblockPlayer(player)}><Text style={styles.unblockText}>Show again</Text></Pressable>
+      </View>)}
+    </View> : null}
   </View>;
 }
 
@@ -172,4 +202,8 @@ const styles = StyleSheet.create({
   toggleCopy: { flex: 1 },
   toggleTitle: { color: "#173c2b", fontWeight: "900", fontSize: 13 },
   toggleText: { color: "#52665a", fontSize: 11, lineHeight: 15, marginTop: 2 },
+  blockedSection: { marginTop: 3, paddingTop: 9, borderTopWidth: 1, borderTopColor: "#d4e2d7", gap: 6 },
+  blockedRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  blockedName: { flex: 1, color: "#40584a", fontSize: 12, fontWeight: "700" },
+  unblockText: { color: "#2f7d5b", fontSize: 12, fontWeight: "900" },
 });

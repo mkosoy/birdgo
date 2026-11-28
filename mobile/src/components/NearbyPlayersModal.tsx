@@ -12,7 +12,7 @@ function minutesAgo(timestamp: string): string {
   return `active ${Math.floor(minutes / 60)}h ago`;
 }
 
-export function NearbyPlayersModal({ players, onClose }: { players: NearbyPlayer[]; onClose: () => void }) {
+export function NearbyPlayersModal({ players, onClose, onHidePlayer }: { players: NearbyPlayer[]; onClose: () => void; onHidePlayer?: (player: NearbyPlayer) => void }) {
   return <Modal visible transparent animationType="slide" onRequestClose={onClose}>
     <View style={styles.backdrop}>
       <Pressable accessibilityLabel="Close nearby birders" style={styles.backdropPress} onPress={onClose} />
@@ -32,6 +32,7 @@ export function NearbyPlayersModal({ players, onClose }: { players: NearbyPlayer
                 <Text style={styles.playerMeta}>{minutesAgo(player.presence.lastSeenAt)} · within about {Math.round(player.presence.precisionMeters)}m</Text>
                 {captures.length ? <Text style={styles.playerBirds} numberOfLines={2}>Recently saw {captures.slice(0, 3).map((capture) => capture.comName).join(" · ")}</Text> : <Text style={styles.playerMeta}>No shared birds yet</Text>}
               </View>
+              {onHidePlayer ? <Pressable accessibilityRole="button" accessibilityLabel={`Hide ${player.profile.displayName}`} hitSlop={8} style={styles.hideButton} onPress={() => onHidePlayer(player)}><Text style={styles.hideText}>Hide</Text></Pressable> : null}
             </View>;
           })}
         </ScrollView>
@@ -54,4 +55,6 @@ const styles = StyleSheet.create({
   playerBio: { color: "#40584a", fontSize: 12, lineHeight: 16, marginTop: 2 },
   playerMeta: { color: "#68796d", fontSize: 12, marginTop: 2 },
   playerBirds: { color: "#2f7d5b", fontWeight: "800", fontSize: 12, marginTop: 5, lineHeight: 17 },
+  hideButton: { minHeight: 34, paddingHorizontal: 8, justifyContent: "center" },
+  hideText: { color: "#8c4747", fontSize: 12, fontWeight: "800" },
 });

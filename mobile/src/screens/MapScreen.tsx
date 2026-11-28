@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as Location from "expo-location";
 import * as Notifications from "expo-notifications";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useFocusEffect, useIsFocused, useNavigation } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { fetchSpeciesGuide } from "../api";
+import { fetchSpeciesGuide, setMultiplayerBlock } from "../api";
 import { SF_COORDS } from "../config";
 import { BirdMap } from "../components/BirdMap";
 import { SkyfriendWatch } from "../components/SkyfriendWatch";
@@ -19,7 +19,7 @@ import { useCollection } from "../hooks/useCollection";
 import { useWeather } from "../hooks/useWeather";
 import { useTrainerProfile } from "../hooks/useTrainerProfile";
 import { heartbeatMultiplayerPresence, loadNearbyPlayers } from "../utils/multiplayerShare";
-import { loadMultiplayerSettings, saveMultiplayerSettings } from "../store/multiplayer";
+import { loadMultiplayerSettings, multiplayerSecret, saveMultiplayerSettings } from "../store/multiplayer";
 import { claimDailyBonusXp, hasDailyBonus } from "../store/collection";
 import type { Coordinates, EbirdObservation, NearbyPlayer, SeenSpecies } from "../types";
 import { observationTimeMs } from "../utils/observationTime";
@@ -850,6 +850,29 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
     }
   };
 
+  const hideNearbyPlayer = useCallback((player: NearbyPlayer) => {
+    const performHide = async () => {
+      try {
+        const secret = await multiplayerSecret();
+        await setMultiplayerBlock(secret, player.profile.playerId, true);
+        setNearbyPlayers((current) => current.filter((entry) => entry.profile.playerId !== player.profile.playerId));
+      } catch {
+        const message = "Could not hide that birder right now.";
+        if (Platform.OS === "web") window.alert(message);
+        else Alert.alert("Hide unavailable", message);
+      }
+    };
+    const message = "You will stop seeing each other nearby. You can undo this in Customize → Multiplayer profile.";
+    if (Platform.OS === "web") {
+      if (window.confirm(`Hide ${player.profile.displayName}?\n\n${message}`)) void performHide();
+    } else {
+      Alert.alert(`Hide ${player.profile.displayName}?`, message, [
+        { text: "Cancel", style: "cancel" },
+        { text: "Hide", style: "destructive", onPress: () => void performHide() },
+      ]);
+    }
+  }, []);
+
   return (
     <View style={styles.container}>
       <BirdMap
@@ -1033,7 +1056,7 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
           onClose={() => setWatchTarget(undefined)}
         />
       )}
-      {playersOpen ? <NearbyPlayersModal players={nearbyPlayers} onClose={() => setPlayersOpen(false)} /> : null}
+      {playersOpen ? <NearbyPlayersModal players={nearbyPlayers} onClose={() => setPlayersOpen(false)} onHidePlayer={hideNearbyPlayer} /> : null}
       {guideTarget && (
         <Modal visible transparent animationType="slide" onRequestClose={() => setGuideTarget(undefined)}>
           <View style={styles.guideBackdrop}>

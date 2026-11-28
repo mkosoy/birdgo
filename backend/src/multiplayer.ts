@@ -43,6 +43,8 @@ interface MultiplayerLocalStore {
   profiles: Record<string, MultiplayerProfile>;
   presence: Record<string, MultiplayerPresence>;
   activity: Record<string, MultiplayerCaptureActivity | MultiplayerCaptureActivity[]>;
+  blocks: Record<string, string[]>;
+  blockedBy: Record<string, string[]>;
 }
 
 export interface MultiplayerProfileInput {
@@ -93,12 +95,12 @@ async function upstashCommand<T>(command: unknown[]): Promise<T> {
 
 async function readLocalStore(): Promise<MultiplayerLocalStore> {
   const file = localStoreFile();
-  if (!file) return { profiles: {}, presence: {}, activity: {} };
+  if (!file) return { profiles: {}, presence: {}, activity: {}, blocks: {}, blockedBy: {} };
   try {
     const parsed = JSON.parse(await readFile(file, "utf8")) as Partial<MultiplayerLocalStore>;
-    return { profiles: parsed.profiles ?? {}, presence: parsed.presence ?? {}, activity: parsed.activity ?? {} };
+    return { profiles: parsed.profiles ?? {}, presence: parsed.presence ?? {}, activity: parsed.activity ?? {}, blocks: parsed.blocks ?? {}, blockedBy: parsed.blockedBy ?? {} };
   } catch {
-    return { profiles: {}, presence: {}, activity: {} };
+    return { profiles: {}, presence: {}, activity: {}, blocks: {}, blockedBy: {} };
   }
 }
 
@@ -134,6 +136,14 @@ function presenceKey(playerId: string): string {
 
 function activityKey(playerId: string): string {
   return `birdgo:multiplayer:activity:${playerId}`;
+}
+
+function blocksKey(playerId: string): string {
+  return `birdgo:multiplayer:blocks:${playerId}`;
+}
+
+function blockedByKey(playerId: string): string {
+  return `birdgo:multiplayer:blocked-by:${playerId}`;
 }
 
 const geoKey = "birdgo:multiplayer:geo";
@@ -323,6 +333,74 @@ export async function readActivities(playerId: string): Promise<MultiplayerCaptu
 
 export async function readActivity(playerId: string): Promise<MultiplayerCaptureActivity | undefined> {
   return (await readActivities(playerId))[0];
+}
+
+function uniqueIds(value: unknown): string[] {
+  return Array.isArray(value) ? Array.from(new Set(value.filter((entry): entry is string => typeof entry === "string" && /^[a-f0-9]{32}$/.test(entry)))).slice(0, 100) : [];
+}
+
+export async function readBlockRelations(playerId: string): Promise<{ blocked: string[]; blockedBy: string[] }> {
+  if (!/^[a-f0-9]{32}$/.test(playerId)) return { blocked: [], blockedBy: [] };
+  if (localStoreFile()) {
+    const store = await readLocalStore();
+    return { blocked: uniqueIds(store.blocks[playerId]), blockedBy: uniqueIds(store.blockedBy[playerId]) };
+  }
+  const [blocked, blockedBy] = await Promise.all([
+    upstashCommand<string | null>(["GET", blocksKey(playerId)]),
+    upstashCommand<string | null>(["GET", blockedByKey(playerId)]),
+  ]);
+  return { blocked: uniqueIds(parseJson<unknown>(blocked)), blockedBy: uniqueIds(parseJson<unknown>(blockedBy)) };
+}
+
+export async function writeBlock(secret: string, targetPlayerId: string, blocked: boolean): Promise<void> {
+  const playerId = playerIdFromSecret(secret);
+  if (!/^[a-f0-9]{32}$/.test(targetPlayerId) || targetPlayerId === playerId) throw new Error("A valid target player is required.");
+  if (localStoreFile()) {
+    await enqueueLocalWrite(async () => {
+      const store = await readLocalStore();
+      const outgoing = new Set(uniqueIds(store.blocks[playerId]));
+      const incoming = new Set(uniqueIds(store.blockedBy[targetPlayerId]));
+      if (blocked) {
+        outgoing.add(targetPlayerId);
+        incoming.add(playerId);
+      } else {
+        outgoing.delete(targetPlayerId);
+        incoming.delete(playerId);
+      }
+      store.blocks[playerId] = Array.from(outgoing);
+      store.blockedBy[targetPlayerId] = Array.from(incoming);
+      await writeLocalStore(store);
+    });
+    return;
+  }
+  const [rawOutgoing, rawIncoming] = await Promise.all([
+    upstashCommand<string | null>(["GET", blocksKey(playerId)]),
+    upstashCommand<string | null>(["GET", blockedByKey(targetPlayerId)]),
+  ]);
+  const outgoing = new Set(uniqueIds(parseJson<unknown>(rawOutgoing)));
+  const incoming = new Set(uniqueIds(parseJson<unknown>(rawIncoming)));
+  if (blocked) {
+    outgoing.add(targetPlayerId);
+    incoming.add(playerId);
+  } else {
+    outgoing.delete(targetPlayerId);
+    incoming.delete(playerId);
+  }
+  await Promise.all([
+    upstashCommand(["SET", blocksKey(playerId), JSON.stringify(Array.from(outgoing))]),
+    upstashCommand(["SET", blockedByKey(targetPlayerId), JSON.stringify(Array.from(incoming))]),
+  ]);
+}
+
+export async function readBlockedPlayers(secret: string): Promise<Array<{ playerId: string; displayName?: string; avatarColor?: string; accentColor?: string; accessory?: MultiplayerProfile["accessory"]; avatarImage?: string; bio?: string }>> {
+  const playerId = playerIdFromSecret(secret);
+  const { blocked } = await readBlockRelations(playerId);
+  const players = [];
+  for (const targetPlayerId of blocked.slice(0, 30)) {
+    const profile = await readProfile(targetPlayerId);
+    players.push(profile ? { playerId: targetPlayerId, displayName: profile.displayName, avatarColor: profile.avatarColor, accentColor: profile.accentColor, accessory: profile.accessory, avatarImage: profile.avatarImage, bio: profile.bio } : { playerId: targetPlayerId });
+  }
+  return players;
 }
 
 function distanceSqKm(latitude: number, longitude: number, presence: MultiplayerPresence): number {
