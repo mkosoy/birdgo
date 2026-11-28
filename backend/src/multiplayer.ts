@@ -38,6 +38,7 @@ export interface NearbyPlayer {
   presence: MultiplayerPresence;
   recentCapture?: MultiplayerCaptureActivity;
   recentCaptures?: MultiplayerCaptureActivity[];
+  isFriend?: boolean;
 }
 
 export interface MultiplayerAccount {
@@ -534,6 +535,16 @@ export async function activateInviteReward(playerId: string): Promise<void> {
     await grantReward(playerId, "flocking-together");
     await grantReward(inviter, "flocking-together");
   }
+}
+
+export async function readFriendIds(playerId: string): Promise<string[]> {
+  if (localStoreFile()) return uniqueIds((await readLocalStore()).friendships[playerId]);
+  if (useSupabase()) {
+    const { data, error } = await supabase().from("birdgo_friendships").select("friend_player_id").eq("player_id", playerId).limit(100);
+    supabaseError(error);
+    return uniqueIds((data ?? []).map((row) => row.friend_player_id));
+  }
+  return [];
 }
 
 export async function readMultiplayerSocial(playerId: string): Promise<MultiplayerSocialState> {

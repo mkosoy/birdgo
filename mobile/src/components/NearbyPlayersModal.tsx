@@ -39,7 +39,7 @@ export function NearbyPlayersModal({ players, onClose, onHidePlayer }: { players
             return <View key={player.profile.playerId} style={styles.playerRow}>
               <TrainerAvatar profile={{ name: player.profile.displayName, avatarColor: player.profile.avatarColor, accentColor: player.profile.accentColor, accessory: player.profile.accessory, avatarImage: player.profile.avatarImage }} size={48} />
               <Pressable accessibilityRole="button" accessibilityLabel={`View ${player.profile.displayName} profile`} style={styles.playerCopy} onPress={() => setExpandedPlayerId((current) => current === player.profile.playerId ? undefined : player.profile.playerId)}>
-                <Text style={styles.playerName}>{player.profile.displayName}</Text>
+                <View style={styles.nameRow}><Text style={styles.playerName}>{player.profile.displayName}</Text>{player.isFriend ? <Text style={styles.friendBadge}>Friend</Text> : null}</View>
                 {player.profile.bio ? <Text style={styles.playerBio} numberOfLines={expandedPlayerId === player.profile.playerId ? undefined : 2}>{player.profile.bio}</Text> : null}
                 <Text style={styles.playerMeta}>{minutesAgo(player.presence.lastSeenAt)} · within about {Math.round(player.presence.precisionMeters)}m</Text>
                 {captures.length ? <Text style={styles.playerBirds} numberOfLines={expandedPlayerId === player.profile.playerId ? undefined : 2}>Recently saw {captures.slice(0, expandedPlayerId === player.profile.playerId ? 5 : 3).map((capture) => capture.comName).join(" · ")}</Text> : <Text style={styles.playerMeta}>No shared birds yet</Text>}
@@ -67,7 +67,9 @@ const styles = StyleSheet.create({
   close: { width: 42, height: 42, alignItems: "center", justifyContent: "center" },
   playerRow: { flexDirection: "row", gap: 12, paddingVertical: 12, borderTopWidth: 1, borderTopColor: "#dce8de", alignItems: "center" },
   playerCopy: { flex: 1 },
+  nameRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   playerName: { color: "#173c2b", fontWeight: "900", fontSize: 15 },
+  friendBadge: { color: "#72520c", backgroundColor: "#ffe8a6", borderRadius: 8, overflow: "hidden", paddingHorizontal: 6, paddingVertical: 1, fontSize: 10, fontWeight: "900" },
   playerBio: { color: "#40584a", fontSize: 12, lineHeight: 16, marginTop: 2 },
   playerMeta: { color: "#68796d", fontSize: 12, marginTop: 2 },
   playerBirds: { color: "#2f7d5b", fontWeight: "800", fontSize: 12, marginTop: 5, lineHeight: 17 },

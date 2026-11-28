@@ -465,6 +465,7 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
     lastSeenAt: player.presence.lastSeenAt,
     recentCapture: player.recentCapture,
     recentCaptures: player.recentCaptures,
+    isFriend: player.isFriend,
   })), [nearbyPlayers]);
   const birdwalkPlan = useMemo(() => buildBirdwalkPlan(location, mapBirds, captureCounts), [location, mapBirds, captureCounts]);
 

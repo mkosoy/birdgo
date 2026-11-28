@@ -18,7 +18,7 @@ import { readSyncRecord, syncKeyFromSecret, syncStorageConfigured, writeSyncReco
 import { fetchBirdweatherDetections } from "./birdweather.js";
 import { fetchHuntWeather } from "./weather.js";
 import { fetchChecklistNotes } from "./checklistNotes.js";
-import { multiplayerStorageConfigured, migrateGuestProfile, writeAccount, createMultiplayerInvite, redeemMultiplayerInvite, activateInviteReward, readMultiplayerSocial, playerIdFromAuthUser, playerIdFromSecret, readAccountLink, readActivities, readBlockedPlayersForPlayer, readBlockRelations, readNearbyPlayers, readProfile, writeActivityForPlayer, writeBlockForPlayers, writePresenceForPlayer, writeProfileForPlayer, validAvatarImage } from "./multiplayer.js";
+import { multiplayerStorageConfigured, migrateGuestProfile, writeAccount, createMultiplayerInvite, redeemMultiplayerInvite, activateInviteReward, readMultiplayerSocial, readFriendIds, playerIdFromAuthUser, playerIdFromSecret, readAccountLink, readActivities, readBlockedPlayersForPlayer, readBlockRelations, readNearbyPlayers, readProfile, writeActivityForPlayer, writeBlockForPlayers, writePresenceForPlayer, writeProfileForPlayer, validAvatarImage } from "./multiplayer.js";
 import { authenticateMultiplayerUser, type MultiplayerAuthUser } from "./multiplayerAuth.js";
 
 dotenv.config();
@@ -808,7 +808,10 @@ app.get("/api/multiplayer/nearby", async (request, response) => {
     const requesterId = identity.playerId;
     const relations = await readBlockRelations(requesterId);
     const hidden = new Set([...relations.blocked, ...relations.blockedBy]);
-    const players = (await readNearbyPlayers(latitude, longitude, radiusKm)).filter((player) => player.profile.playerId !== requesterId && !hidden.has(player.profile.playerId));
+    const friendIds = new Set(await readFriendIds(requesterId).catch(() => []));
+    const players = (await readNearbyPlayers(latitude, longitude, radiusKm))
+      .filter((player) => player.profile.playerId !== requesterId && !hidden.has(player.profile.playerId))
+      .map((player) => ({ ...player, isFriend: friendIds.has(player.profile.playerId) }));
     response.json({ players });
   } catch (error) {
     console.error(error);

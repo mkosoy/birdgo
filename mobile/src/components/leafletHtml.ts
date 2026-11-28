@@ -27,6 +27,7 @@ export function buildLeafletHtml(options: { apiBaseUrl?: string } = {}): string 
     .user-marker { position: relative; width: 22px; height: 22px; background: #2878d1; border: 3px solid white; box-shadow: 0 0 0 2px #2878d1; }
     .player-marker { width: 34px; height: 34px; background: linear-gradient(145deg, #7d64f2, #4633a7); border: 3px solid white; box-shadow: 0 0 0 2px rgba(125,100,242,.34), 0 3px 8px rgba(0,0,0,.3); overflow: hidden; color: white; font-size: 15px; font-weight: 900; }
     .player-marker.cluster { color: #fff; font-size: 14px; font-weight: 900; background: linear-gradient(145deg, #6b55d8, #372481) !important; }
+    .player-marker.friend { border-color: #ffd766; box-shadow: 0 0 0 3px rgba(255,215,102,.72), 0 3px 8px rgba(0,0,0,.3); }
     .player-marker img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
     .shared-capture-marker { width: 28px; height: 28px; background: linear-gradient(145deg, #48aa72, #267550); border: 2px solid #ffffff; box-shadow: 0 0 0 2px rgba(47,125,91,.34), 0 2px 7px rgba(0,0,0,.28); color: #fff; font-size: 15px; }
     .shared-capture-popup-title { color: #173c2b; font-size: 14px; font-weight: 900; margin-bottom: 3px; }
@@ -297,7 +298,7 @@ ${speciesAudioScript()}
           var primary = group.players[0];
           var clustered = group.players.length > 1;
           var marker = L.marker([group.latitude, group.longitude], {
-            icon: L.divIcon({ className: '', html: '<div class="player-marker' + (clustered ? ' cluster' : '') + '" style="background:' + escapeHtml(primary.avatarColor || '#7d64f2') + '">' + (clustered ? group.players.length : playerMarkerHtml(primary)) + '</div>', iconSize: [34, 34], iconAnchor: [17, 17] })
+            icon: L.divIcon({ className: '', html: '<div class="player-marker' + (clustered ? ' cluster' : '') + (primary.isFriend ? ' friend' : '') + '" style="background:' + escapeHtml(primary.avatarColor || '#7d64f2') + '">' + (clustered ? group.players.length : playerMarkerHtml(primary)) + '</div>', iconSize: [34, 34], iconAnchor: [17, 17] })
           });
           marker.bindPopup(L.popup({ maxWidth: 280 }).setContent(playerGroupPopupHtml(group.players)));
           marker.addTo(playersLayer);

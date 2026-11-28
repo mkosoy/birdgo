@@ -60,6 +60,7 @@ export interface MultiplayerMapPlayer {
   lastSeenAt: string;
   recentCapture?: MultiplayerCaptureActivity;
   recentCaptures?: MultiplayerCaptureActivity[];
+  isFriend?: boolean;
 }
 
 export interface LeafletMarker {

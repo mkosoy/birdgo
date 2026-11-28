@@ -102,6 +102,7 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
     .player-marker { position: absolute; width: 32px; height: 32px; background: linear-gradient(145deg, #7d64f2, #4633a7); border: 2px solid white; box-shadow: 0 0 0 3px rgba(125,100,242,.62), 0 3px 9px rgba(0,0,0,.32); cursor: pointer; overflow: hidden; }
     .player-marker::after { content: ''; position: absolute; left: calc(50% - 17px); bottom: -9px; width: 34px; height: 10px; border-radius: 50%; background: rgba(26,20,66,.34); filter: blur(1.2px); pointer-events: none; }
     .player-marker.cluster { background: linear-gradient(145deg, #6b55d8, #372481) !important; }
+    .player-marker.friend { border-color: #ffd766; box-shadow: 0 0 0 4px rgba(255,215,102,.68), 0 3px 9px rgba(0,0,0,.32); }
     .player-marker .cluster-count { color: #fff; font-size: 14px; font-weight: 900; }
     .player-marker img, .user-marker img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
     .player-marker span, .user-marker span { position: relative; z-index: 0; font-size: 15px; font-weight: 900; }
@@ -742,7 +743,7 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
       }
       function renderPlayers(players) {
         var list = Array.isArray(players) ? players : [];
-        var signature = JSON.stringify(list.map(function (player) { return [player.id, player.latitude, player.longitude, player.displayName, player.avatarImage ? 1 : 0, player.recentCaptures && player.recentCaptures[0] && player.recentCaptures[0].capturedAt]; }));
+        var signature = JSON.stringify(list.map(function (player) { return [player.id, player.latitude, player.longitude, player.displayName, player.avatarImage ? 1 : 0, player.isFriend ? 1 : 0, player.recentCaptures && player.recentCaptures[0] && player.recentCaptures[0].capturedAt]; }));
         if (signature === lastPlayerRenderSignature) return;
         lastPlayerRenderSignature = signature;
         playerMarkers.forEach(function (marker) { marker.remove(); });
@@ -759,7 +760,7 @@ export function buildMapLibreHtml(options: { apiBaseUrl?: string } = {}): string
           var clustered = group.players.length > 1;
           var coordinates = { latitude: group.latitude, longitude: group.longitude };
           var element = document.createElement('div');
-          element.className = 'player-marker' + (clustered ? ' cluster' : '');
+          element.className = 'player-marker' + (clustered ? ' cluster' : '') + (primary.isFriend ? ' friend' : '');
           element.style.background = safeSvgColor(primary.avatarColor, '#7d64f2');
           element.innerHTML = clustered ? '<span class="cluster-count">' + group.players.length + '</span>' : personGlyph(primary);
           element.title = clustered ? group.players.length + ' nearby birders' : primary.displayName || 'Nearby birder';
