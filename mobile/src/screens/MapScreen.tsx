@@ -19,6 +19,7 @@ import { useCollection } from "../hooks/useCollection";
 import { useWeather } from "../hooks/useWeather";
 import { useTrainerProfile } from "../hooks/useTrainerProfile";
 import { heartbeatMultiplayerPresence, loadNearbyPlayers } from "../utils/multiplayerShare";
+import { loadMultiplayerSettings, saveMultiplayerSettings } from "../store/multiplayer";
 import { claimDailyBonusXp, hasDailyBonus } from "../store/collection";
 import type { Coordinates, EbirdObservation, NearbyPlayer, SeenSpecies } from "../types";
 import { observationTimeMs } from "../utils/observationTime";
@@ -114,6 +115,7 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
   const { trainer, refresh: refreshTrainer } = useTrainerProfile();
   const [nearbyPlayers, setNearbyPlayers] = useState<NearbyPlayer[]>([]);
   const [playersOpen, setPlayersOpen] = useState(false);
+  const [multiplayerNotice, setMultiplayerNotice] = useState(false);
   const { saveSeen, captures, skyfriends, saveSkyfriend, refresh: refreshCollection } = useCollection();
   const collectingSkyfriends = useRef(new Set<string>());
   const [spawnSpeciesAssignments, setSpawnSpeciesAssignments] = useState<Record<string, string[]> | null>(null);
@@ -748,6 +750,21 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
     };
   }, [locationRetry]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void loadMultiplayerSettings().then((settings) => {
+      if (!cancelled) setMultiplayerNotice(!settings.noticeAcknowledged);
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, []);
+
+  const acknowledgeMultiplayerNotice = useCallback(async (manage: boolean) => {
+    const settings = await loadMultiplayerSettings();
+    await saveMultiplayerSettings({ ...settings, noticeAcknowledged: true });
+    setMultiplayerNotice(false);
+    if (manage) navigation.navigate("Bird-dex" as never);
+  }, [navigation]);
+
   const multiplayerLocationKey = `${location.latitude.toFixed(3)}:${location.longitude.toFixed(3)}`;
   useEffect(() => {
     let cancelled = false;
@@ -990,8 +1007,16 @@ export function MapScreen({ onCapture, targetCapture }: { onCapture?: (hint?: Se
           onEnd={endBirdwalk}
         /> : null}
       </View>
+      {multiplayerNotice && !playersOpen ? <View style={[styles.multiplayerNotice, { bottom: insets.bottom + 86 }]}>
+        <Text style={styles.multiplayerNoticeTitle}>Multiplayer is on</Text>
+        <Text style={styles.multiplayerNoticeText}>Nearby birders can see your approximate area and birds you choose to share. Nothing exact is shown.</Text>
+        <View style={styles.multiplayerNoticeActions}>
+          <Pressable accessibilityRole="button" style={styles.multiplayerNoticeSecondary} onPress={() => void acknowledgeMultiplayerNotice(true)}><Text style={styles.multiplayerNoticeSecondaryText}>Manage</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.multiplayerNoticePrimary} onPress={() => void acknowledgeMultiplayerNotice(false)}><Text style={styles.multiplayerNoticePrimaryText}>Got it</Text></Pressable>
+        </View>
+      </View> : null}
       {!loading && !error && birds.length === 0 && <View style={styles.empty}><Text style={styles.emptyText}>No birds spotted nearby — try moving the map.</Text></View>}
-      {mode === "adventure" && nearbyState !== "half" && (
+      {mode === "adventure" && nearbyState !== "half" && !multiplayerNotice && (
         <View pointerEvents="box-none" style={[styles.actionRail, { bottom: insets.bottom + 102 }]}>
           <Pressable accessibilityLabel="See all birds" style={styles.actionButton} onPress={() => setOverviewRequest((request) => request + 1)}><Ionicons name="map" size={23} color="#2878d1" /></Pressable>
           <Pressable accessibilityLabel={followPaused ? "Back to me — camera follow paused" : "Back to me"} style={[styles.actionButton, followPaused && styles.recenterAttention]} onPress={() => setRecenterRequest((request) => request + 1)}><Ionicons name="locate" size={25} color="#2878d1" /></Pressable>
@@ -1084,6 +1109,14 @@ const styles = StyleSheet.create({
   topMessageBelowToast: { marginTop: 52 },
   topMessageText: { flex: 1, color: "#173c2b", fontWeight: "700", fontSize: 13 },
   topMessageDismiss: { color: "#173c2b", fontSize: 22, lineHeight: 24 },
+  multiplayerNotice: { position: "absolute", left: 16, right: 16, padding: 13, borderRadius: 16, backgroundColor: "rgba(247,251,245,.97)", shadowColor: "#000", shadowOpacity: .22, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 5 },
+  multiplayerNoticeTitle: { color: "#173c2b", fontWeight: "900", fontSize: 14 },
+  multiplayerNoticeText: { color: "#52665a", fontSize: 12, lineHeight: 16, marginTop: 3 },
+  multiplayerNoticeActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 9 },
+  multiplayerNoticePrimary: { minHeight: 38, borderRadius: 19, paddingHorizontal: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#2f7d5b" },
+  multiplayerNoticePrimaryText: { color: "#fff", fontWeight: "900", fontSize: 12 },
+  multiplayerNoticeSecondary: { minHeight: 38, borderRadius: 19, paddingHorizontal: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#e3eee5" },
+  multiplayerNoticeSecondaryText: { color: "#2f7d5b", fontWeight: "900", fontSize: 12 },
   empty: { position: "absolute", top: "42%", left: 35, right: 35, backgroundColor: "#ffffffe8", padding: 16, borderRadius: 12 },
   emptyText: { textAlign: "center", color: "#555" },
   actionRail: { position: "absolute", right: 14, gap: 10, alignItems: "center" },
