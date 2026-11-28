@@ -145,6 +145,7 @@ export interface MultiplayerBlockedPlayer {
   accessory?: string;
   avatarImage?: string;
   bio?: string;
+  recentCapture?: MultiplayerCaptureActivity;
 }
 
 export function setMultiplayerBlock(credentials: MultiplayerCredentials, targetPlayerId: string, blocked: boolean): Promise<{ ok: boolean }> {

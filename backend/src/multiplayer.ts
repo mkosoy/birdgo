@@ -72,7 +72,7 @@ export interface MultiplayerInvite {
 }
 
 export interface MultiplayerSocialState {
-  friends: Array<{ playerId: string; displayName?: string; avatarColor?: string; accentColor?: string; accessory?: string; avatarImage?: string; bio?: string }>;
+  friends: Array<{ playerId: string; displayName?: string; avatarColor?: string; accentColor?: string; accessory?: string; avatarImage?: string; bio?: string; recentCapture?: MultiplayerCaptureActivity }>;
   rewards: string[];
   pendingInvite?: MultiplayerInvite;
 }
@@ -563,7 +563,8 @@ export async function readMultiplayerSocial(playerId: string): Promise<Multiplay
   const friends = [];
   for (const friendId of friendIds.slice(0, 50)) {
     const profile = await readProfile(friendId).catch(() => undefined);
-    friends.push({ playerId: friendId, displayName: profile?.displayName, avatarColor: profile?.avatarColor, accentColor: profile?.accentColor, accessory: profile?.accessory, avatarImage: profile?.avatarImage, bio: profile?.bio });
+    const recentCapture = profile?.shareActivity ? await readActivity(friendId).catch(() => undefined) : undefined;
+    friends.push({ playerId: friendId, displayName: profile?.displayName, avatarColor: profile?.avatarColor, accentColor: profile?.accentColor, accessory: profile?.accessory, avatarImage: profile?.avatarImage, bio: profile?.bio, ...(recentCapture ? { recentCapture } : {}) });
   }
   return { friends, rewards, pendingInvite };
 }

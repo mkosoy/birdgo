@@ -7,7 +7,7 @@ import type { TrainerProfile } from "../types";
 import type { MultiplayerSettings } from "../store/multiplayer";
 import { createMultiplayerInvite, fetchMultiplayerBlocks, fetchMultiplayerSocial, fetchMultiplayerStatus, redeemMultiplayerInvite, setMultiplayerBlock, type MultiplayerBlockedPlayer, type MultiplayerSocialState } from "../api";
 import * as Clipboard from "expo-clipboard";
-import { loadMultiplayerSettings, multiplayerSecret } from "../store/multiplayer";
+import { clearPendingInviteCode, loadMultiplayerSettings, loadPendingInviteCode, multiplayerSecret } from "../store/multiplayer";
 import { loadTrainerProfile } from "../store/trainer";
 import { accountSignInConfigured, initializeMultiplayerAccount, signInWithProvider, signOutMultiplayerAccount } from "../utils/accountAuth";
 
@@ -52,6 +52,13 @@ function pickWebImage(): Promise<string | undefined> {
   });
 }
 
+function inviteLink(code: string): string {
+  const base = Platform.OS === "web" && typeof window !== "undefined"
+    ? `${window.location.origin}${window.location.pathname}`
+    : "https://birdgo.vercel.app/";
+  return `${base}?invite=${encodeURIComponent(code)}`;
+}
+
 export function MultiplayerProfileEditor({ profile, settings, onProfileChange, onSettingsChange }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -81,6 +88,18 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       })
       .catch(() => { if (!cancelled) setAvailable(false); });
     return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    const queryCode = new URLSearchParams(window.location.search).get("invite");
+    void (async () => {
+      const code = queryCode ?? await loadPendingInviteCode();
+      if (code && /^[A-Za-z0-9_-]{8,32}$/.test(code)) {
+        setInviteCode(code);
+        setNotice("Invite code ready. Sign in, then redeem it to add your friend.");
+      }
+    })();
   }, []);
 
   const preparePhoto = async (sourceUri: string) => {
@@ -150,8 +169,8 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       const secret = await multiplayerSecret();
       const result = await createMultiplayerInvite({ secret, accessToken: account.accessToken });
       setSocial((current) => ({ friends: current?.friends ?? [], rewards: current?.rewards ?? [], pendingInvite: result.invite }));
-      const copied = await Clipboard.setStringAsync(result.invite.code).then(() => true).catch(() => false);
-      setNotice(copied ? "Single-use invite copied. Your friend can redeem it after signing in." : "Single-use invite created. Copy the code shown below.");
+      const copied = await Clipboard.setStringAsync(inviteLink(result.invite.code)).then(() => true).catch(() => false);
+      setNotice(copied ? "Single-use invite link copied. Your friend can redeem it after signing in." : "Single-use invite created. Copy the code shown below.");
     } catch (inviteError) { setError(inviteError instanceof Error ? inviteError.message : "Could not create invite."); }
     finally { setAccountBusy(false); }
   };
@@ -166,6 +185,8 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       await redeemMultiplayerInvite({ secret, accessToken: account.accessToken }, inviteCode.trim());
       setInviteCode("");
       setSocial(await fetchMultiplayerSocial({ secret, accessToken: account.accessToken }));
+      if (Platform.OS === "web" && typeof window !== "undefined") window.history.replaceState({}, "", window.location.pathname);
+      await clearPendingInviteCode().catch(() => undefined);
       setNotice("Friend added. Rewards unlock after their first capture.");
     } catch (inviteError) { setError(inviteError instanceof Error ? inviteError.message : "Could not redeem invite."); }
     finally { setAccountBusy(false); }
@@ -210,7 +231,10 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       {social?.pendingInvite ? <Text style={styles.accountCopy}>Single-use code: {social.pendingInvite.code}</Text> : null}
       <TextInput value={inviteCode} onChangeText={setInviteCode} placeholder="Redeem invite code" placeholderTextColor="#789086" style={styles.inviteInput} autoCapitalize="none" />
       {inviteCode.trim() ? <Pressable accessibilityRole="button" accessibilityLabel="Redeem invite code" disabled={accountBusy} onPress={() => void redeemInvite()}><Text style={styles.unblockText}>Redeem invite</Text></Pressable> : null}
-      {social?.friends.length ? <Text style={styles.accountCopy}>{social.friends.length} friend{social.friends.length === 1 ? "" : "s"}: {social.friends.slice(0,3).map((friend)=>friend.displayName ?? "Birder").join(", ")}</Text> : null}
+      {social?.friends.length ? <View style={styles.friendList}>{social.friends.slice(0, 5).map((friend) => <View key={friend.playerId} style={styles.friendRow}>
+        <Text style={styles.friendName} numberOfLines={1}>{friend.displayName ?? "Birder"}</Text>
+        <Text style={styles.friendActivity} numberOfLines={1}>{friend.recentCapture ? `${friend.recentCapture.comName} · ${Math.max(1, Math.round((Date.now() - Date.parse(friend.recentCapture.capturedAt)) / 3600000))}h ago` : "No recent shared birds"}</Text>
+      </View>)}</View> : null}
       {social?.rewards.includes("flocking-together") ? <Text style={styles.accountCopy}>Reward earned: Flocking Together</Text> : null}
     </View> : null}
     <View style={styles.photoRow}>
@@ -306,4 +330,8 @@ const styles = StyleSheet.create({
   blockedRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   blockedName: { flex: 1, color: "#40584a", fontSize: 12, fontWeight: "700" },
   unblockText: { color: "#2f7d5b", fontSize: 12, fontWeight: "900" },
+  friendList: { gap: 6 },
+  friendRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  friendName: { flex: 1, color: "#173c2b", fontSize: 12, fontWeight: "900" },
+  friendActivity: { flex: 1.4, color: "#52665a", fontSize: 11, textAlign: "right" },
 });
