@@ -161,7 +161,7 @@ export function MultiplayerProfileEditor({ profile, settings, onProfileChange, o
       await redeemMultiplayerInvite({ secret, accessToken: account.accessToken }, inviteCode.trim());
       setInviteCode("");
       setSocial(await fetchMultiplayerSocial({ secret, accessToken: account.accessToken }));
-      setNotice("Friend added. Rewards unlock after their first shared capture.");
+      setNotice("Friend added. Rewards unlock after their first capture.");
     } catch (inviteError) { setError(inviteError instanceof Error ? inviteError.message : "Could not redeem invite."); }
     finally { setAccountBusy(false); }
   };
