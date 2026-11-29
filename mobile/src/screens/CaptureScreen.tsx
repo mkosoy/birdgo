@@ -153,7 +153,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   };
 
   const chooseAlternative = async (alternative: { commonName: string; sciName?: string | null; confidence?: number }) => {
-    if (!result || busy) return;
+    if (!result || busy || pendingAlternativeSelections.current > 0) return;
     pendingAlternativeSelections.current += 1;
     setSelectingAlternative(true);
     let canonicalKey: string | undefined;
@@ -422,7 +422,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
         {result.reasoning ? <Text numberOfLines={3} style={styles.reasoning}>AI notes: {result.reasoning}</Text> : null}
         {result.alternatives?.length ? <View style={styles.alternativesWrap}>
           <Text style={styles.alternativesLabel}>Other possibilities</Text>
-          <View style={styles.alternativesRow}>{result.alternatives.map((alternative) => <Pressable key={`${alternative.commonName}:${alternative.sciName ?? ""}`} accessibilityRole="button" accessibilityLabel={`Use alternative ${alternative.commonName}`} style={styles.alternativeChip} onPress={() => void chooseAlternative(alternative)}>
+          <View style={styles.alternativesRow}>{result.alternatives.map((alternative) => <Pressable key={`${alternative.commonName}:${alternative.sciName ?? ""}`} accessibilityRole="button" accessibilityLabel={`Use alternative ${alternative.commonName}`} disabled={selectingAlternative} style={[styles.alternativeChip, selectingAlternative && styles.disabledButton]} onPress={() => void chooseAlternative(alternative)}>
             <Text style={styles.alternativeText}>{alternative.commonName}</Text>
           </Pressable>)}</View>
         </View> : null}
