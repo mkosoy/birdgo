@@ -7,7 +7,7 @@ import * as Location from "expo-location";
 import * as FileSystem from "expo-file-system";
 import * as ImageManipulator from "expo-image-manipulator";
 import { useFocusEffect } from "@react-navigation/native";
-import { canonicalizeSpecies, identifyBird } from "../api";
+import { canonicalizeSpecies, fetchSpeciesGuide, identifyBird } from "../api";
 import { SF_COORDS } from "../config";
 import { useCollection } from "../hooks/useCollection";
 import type { BirdRarity, CaptureRecord, Coordinates, SkyfriendRecord } from "../types";
@@ -160,6 +160,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
   const pendingAlternativeSelections = useRef(0);
+  const photoVersion = useRef(0);
   const [permission, requestPermission] = useCameraPermissions();
   const [cameraType, setCameraType] = useState<CameraType>("back");
   const [photoUri, setPhotoUri] = useState<string | null>(null);
@@ -213,6 +214,9 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   }, [hint, photoUri]);
 
   const processPhoto = async (uri: string, base64?: string | null, takenAt?: string) => {
+    photoVersion.current += 1;
+    pendingAlternativeSelections.current = 0;
+    setSelectingAlternative(false);
     setEncounterHint(hint);
     setPhotoUri(uri);
     setPhotoTakenAt(takenAt);
@@ -235,19 +239,23 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
 
   const chooseAlternative = async (alternative: { commonName: string; sciName?: string | null; confidence?: number }) => {
     if (!result || busy || pendingAlternativeSelections.current > 0) return;
+    const version = photoVersion.current;
     pendingAlternativeSelections.current += 1;
     setSelectingAlternative(true);
     let canonicalKey: string | undefined;
     let canonicalSciName: string | undefined;
     let sciName = alternative.sciName ?? null;
-    try {
-      const [canonical] = await canonicalizeSpecies([{ commonName: alternative.commonName, sciName }]);
-      canonicalKey = canonical?.canonicalKey;
-      canonicalSciName = canonical?.canonicalSciName;
-      sciName = canonical?.canonicalSciName ?? sciName;
-    } catch { /* Alternative still works with its provider-provided identity. */ }
+    const [canonicalResults, guide] = await Promise.all([
+      canonicalizeSpecies([{ commonName: alternative.commonName, sciName }]).catch(() => undefined),
+      fetchSpeciesGuide({ commonName: alternative.commonName, sciName }).catch(() => undefined),
+    ]);
+    const canonical = canonicalResults?.[0];
+    canonicalKey = canonical?.canonicalKey;
+    canonicalSciName = canonical?.canonicalSciName;
+    sciName = canonical?.canonicalSciName ?? sciName;
     pendingAlternativeSelections.current = Math.max(0, pendingAlternativeSelections.current - 1);
     setSelectingAlternative(pendingAlternativeSelections.current > 0);
+    if (photoVersion.current !== version) return;
     setResult({
       ...result,
       isBird: true,
@@ -255,8 +263,8 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
       sciName,
       canonicalKey,
       canonicalSciName,
-      imageUrl: undefined,
-      imageAttribution: undefined,
+      imageUrl: guide?.imageUrl,
+      imageAttribution: guide?.imageUrl ? "Wikipedia" : undefined,
       confidence: alternative.confidence ?? result.confidence,
     });
     setAlternativeSelected(true);
