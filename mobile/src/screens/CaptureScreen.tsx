@@ -5,6 +5,7 @@ import { CameraView, useCameraPermissions, type CameraType } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
 import * as Location from "expo-location";
 import * as FileSystem from "expo-file-system";
+import * as ImageManipulator from "expo-image-manipulator";
 import { useFocusEffect } from "@react-navigation/native";
 import { canonicalizeSpecies, identifyBird } from "../api";
 import { SF_COORDS } from "../config";
@@ -61,6 +62,37 @@ function sameSpecies(species: SeenSpecies, commonName?: string | null, sciName?:
     (common && normalizeName(species.comName) === common)
     || (scientific && normalizeName(species.sciName) === scientific)
   );
+}
+
+async function normalizePhotoForCapture(uri: string, base64: string | null | undefined, width?: number, height?: number): Promise<{ uri: string; base64?: string | null }> {
+  try {
+    if (Platform.OS === "web") {
+      const source = base64 ? `data:image/jpeg;base64,${base64}` : uri;
+      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const element = new window.Image();
+        element.onload = () => resolve(element);
+        element.onerror = () => reject(new Error("Could not read photo"));
+        element.src = source;
+      });
+      const scale = Math.min(1, 1600 / Math.max(image.naturalWidth || width || 1, image.naturalHeight || height || 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round((image.naturalWidth || width || 1) * scale));
+      canvas.height = Math.max(1, Math.round((image.naturalHeight || height || 1) * scale));
+      const context = canvas.getContext("2d");
+      if (!context) return { uri, base64 };
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.78);
+      return { uri: dataUrl, base64: dataUrl.replace(/^data:image\/jpeg;base64,/, "") };
+    }
+    const longest = Math.max(width ?? 0, height ?? 0);
+    const resize = longest > 1600
+      ? [{ resize: (width ?? 0) >= (height ?? 0) ? { width: 1600 } : { height: 1600 } }]
+      : [];
+    const manipulated = await ImageManipulator.manipulateAsync(uri, resize, { compress: 0.78, format: ImageManipulator.SaveFormat.JPEG, base64: true });
+    return { uri: manipulated.uri, base64: manipulated.base64 ?? base64 };
+  } catch {
+    return { uri, base64 };
+  }
 }
 
 async function persistPhotoForCapture(uri: string, base64?: string | null): Promise<string> {
@@ -233,7 +265,10 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
 
   const takePhoto = async () => {
     const photo = await camera.current?.takePictureAsync({ base64: true, quality: 0.7, exif: true });
-    if (photo?.uri) await processPhoto(photo.uri, photo.base64, dateFromExif(photo.exif) ?? new Date().toISOString());
+    if (photo?.uri) {
+      const normalized = await normalizePhotoForCapture(photo.uri, photo.base64, photo.width, photo.height);
+      await processPhoto(normalized.uri, normalized.base64, dateFromExif(photo.exif) ?? new Date().toISOString());
+    }
   };
 
   const pickPhoto = async () => {
@@ -243,7 +278,11 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
       return;
     }
     const selected = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.7, exif: true });
-    if (!selected.canceled && selected.assets[0]) await processPhoto(selected.assets[0].uri, selected.assets[0].base64, dateFromExif(selected.assets[0].exif));
+    if (!selected.canceled && selected.assets[0]) {
+      const asset = selected.assets[0];
+      const normalized = await normalizePhotoForCapture(asset.uri, asset.base64, asset.width, asset.height);
+      await processPhoto(normalized.uri, normalized.base64, dateFromExif(asset.exif));
+    }
   };
 
   const speciesContext = () => {
