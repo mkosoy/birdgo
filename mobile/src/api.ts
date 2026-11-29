@@ -225,3 +225,17 @@ export function fetchSpeciesGuide(input: { sciName?: string | null; commonName?:
   if (input.commonName?.trim()) params.set("commonName", input.commonName.trim());
   return request(`/api/species/guide?${params.toString()}`);
 }
+
+export function exchangeInaturalistCode(input: { clientId: string; redirectUri: string; code: string; codeVerifier: string }): Promise<{ accessToken: string; scope?: string }> {
+  return request("/api/integrations/inaturalist/token", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function createInaturalistObservation(input: { accessToken: string; speciesGuess: string; sciName?: string | null; observedOn: string; latitude: number; longitude: number; description?: string; photoBase64?: string }): Promise<{ observationId: number; photoUploaded: boolean; url: string }> {
+  return request("/api/integrations/inaturalist/observations", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}

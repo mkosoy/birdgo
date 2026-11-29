@@ -15,6 +15,7 @@ import { CloudSyncAutoBackup } from "./src/components/CloudSyncAutoBackup";
 import { notifyCollectionChanged } from "./src/utils/collectionEvents";
 import { activateMultiplayerInviteReward, initializeMultiplayerAccount } from "./src/utils/accountAuth";
 import { savePendingInviteCode } from "./src/store/multiplayer";
+import { completeInaturalistWebCallback } from "./src/utils/inaturalist";
 
 type Tabs = { Map: undefined; Capture: { hint?: SeenSpecies } | undefined; "Bird-dex": undefined };
 const Tab = createBottomTabNavigator<Tabs>();
@@ -35,6 +36,7 @@ function AppTabs() {
       const invite = new URLSearchParams(window.location.search).get("invite");
       if (invite) void savePendingInviteCode(invite).catch(() => undefined);
     }
+    void completeInaturalistWebCallback().catch(() => undefined);
     void initializeMultiplayerAccount().catch(() => undefined);
   }, []);
 

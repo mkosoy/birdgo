@@ -20,6 +20,7 @@ import { fetchHuntWeather } from "./weather.js";
 import { fetchChecklistNotes } from "./checklistNotes.js";
 import { multiplayerStorageConfigured, migrateGuestProfile, writeAccount, createMultiplayerInvite, redeemMultiplayerInvite, activateInviteReward, readMultiplayerSocial, readFriendIds, deleteMultiplayerAccountData, playerIdFromAuthUser, playerIdFromSecret, readAccountLink, readActivities, readBlockedPlayersForPlayer, readBlockRelations, readNearbyPlayers, readProfile, writeActivityForPlayer, writeBlockForPlayers, writePresenceForPlayer, writeProfileForPlayer, validAvatarImage } from "./multiplayer.js";
 import { authenticateMultiplayerUser, deleteMultiplayerAuthUser, type MultiplayerAuthUser } from "./multiplayerAuth.js";
+import { createInaturalistObservation, exchangeInaturalistCode } from "./inaturalistIntegration.js";
 
 dotenv.config();
 export const app = express();
@@ -871,6 +872,73 @@ app.post("/api/identify/compare", async (request, response) => {
   } catch (error) {
     console.error(error);
     response.status(503).json({ error: "Bird ID comparison is unavailable right now.", status: 503 });
+  }
+});
+
+const INAT_RATE_WINDOW_MS = 10 * 60 * 1000;
+const INAT_RATE_LIMIT = 20;
+const inatRequests = new Map<string, { count: number; resetAt: number }>();
+
+function inatRateLimited(request: Request): boolean {
+  const key = request.ip ?? "unknown";
+  const now = Date.now();
+  const entry = inatRequests.get(key);
+  if (!entry || entry.resetAt <= now) {
+    inatRequests.set(key, { count: 1, resetAt: now + INAT_RATE_WINDOW_MS });
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > INAT_RATE_LIMIT;
+}
+
+app.post("/api/integrations/inaturalist/token", async (request, response) => {
+  if (inatRateLimited(request)) {
+    response.status(429).json({ error: "Too many iNaturalist requests. Try again shortly.", status: 429 });
+    return;
+  }
+  const body = request.body as { clientId?: unknown; redirectUri?: unknown; code?: unknown; codeVerifier?: unknown } | undefined;
+  const clientId = typeof body?.clientId === "string" ? body.clientId.trim() : "";
+  const redirectUri = typeof body?.redirectUri === "string" ? body.redirectUri.trim() : "";
+  const code = typeof body?.code === "string" ? body.code.trim() : "";
+  const codeVerifier = typeof body?.codeVerifier === "string" ? body.codeVerifier.trim() : "";
+  if (!clientId || !redirectUri || !code || !codeVerifier) {
+    response.status(400).json({ error: "clientId, redirectUri, code, and codeVerifier are required.", status: 400 });
+    return;
+  }
+  try {
+    response.json(await exchangeInaturalistCode({ clientId, redirectUri, code, codeVerifier }));
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : "iNaturalist authorization failed.", status: 502 });
+  }
+});
+
+app.post("/api/integrations/inaturalist/observations", async (request, response) => {
+  if (inatRateLimited(request)) {
+    response.status(429).json({ error: "Too many iNaturalist requests. Try again shortly.", status: 429 });
+    return;
+  }
+  const body = request.body as { accessToken?: unknown; speciesGuess?: unknown; sciName?: unknown; observedOn?: unknown; latitude?: unknown; longitude?: unknown; description?: unknown; photoBase64?: unknown } | undefined;
+  const accessToken = typeof body?.accessToken === "string" ? body.accessToken.trim() : "";
+  const speciesGuess = typeof body?.speciesGuess === "string" ? body.speciesGuess.trim().slice(0, 160) : "";
+  const observedOn = typeof body?.observedOn === "string" ? body.observedOn.trim().slice(0, 80) : "";
+  const latitude = Number(body?.latitude);
+  const longitude = Number(body?.longitude);
+  if (!accessToken || !speciesGuess || !observedOn || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    response.status(400).json({ error: "accessToken, speciesGuess, observedOn, latitude, and longitude are required.", status: 400 });
+    return;
+  }
+  try {
+    response.json(await createInaturalistObservation(accessToken, {
+      speciesGuess,
+      sciName: typeof body?.sciName === "string" ? body.sciName.trim().slice(0, 160) : undefined,
+      observedOn,
+      latitude,
+      longitude,
+      description: typeof body?.description === "string" ? body.description.trim().slice(0, 1000) : undefined,
+      photoBase64: typeof body?.photoBase64 === "string" ? body.photoBase64 : undefined,
+    }));
+  } catch (error) {
+    response.status(502).json({ error: error instanceof Error ? error.message : "Could not create the iNaturalist observation.", status: 502 });
   }
 });
 

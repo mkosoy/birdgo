@@ -10,6 +10,7 @@ import { syncMultiplayerProfile } from "../utils/multiplayerShare";
 import { BackupRestoreCard } from "../components/BackupRestoreCard";
 import { Bird3DPreview } from "../components/Bird3DPreview";
 import { BirdIdCorrectionPanel } from "../components/BirdIdCorrectionPanel";
+import { InaturalistPanel } from "../components/InaturalistPanel";
 import { DailyQuests } from "../components/DailyQuests";
 import { EarTrainingQuiz } from "../components/EarTrainingQuiz";
 import { SpeciesGuide } from "../components/SpeciesGuide";
@@ -415,6 +416,7 @@ export function DexScreen() {
               } : current);
               void refresh();
             }} /> : null}
+            {selectedCapture ? <InaturalistPanel capture={selectedCapture} /> : null}
             <View style={styles.detailActions}>
               <Pressable accessibilityRole="button" style={styles.modalKeep} onPress={closeEntry}><Text>Close</Text></Pressable>
               {selected?.capturedCount ? <Pressable accessibilityRole="button" style={styles.modalRelease} onPress={() => release(selected)}><Text style={styles.modalReleaseText}>Release</Text></Pressable> : null}
