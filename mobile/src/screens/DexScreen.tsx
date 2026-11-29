@@ -65,6 +65,7 @@ export function DexScreen() {
   const { trainer, saveTrainer, refresh: refreshTrainer } = useTrainerProfile();
   const [customizing, setCustomizing] = useState(false);
   const [detailUsesModel, setDetailUsesModel] = useState(false);
+  const [photoViewerUri, setPhotoViewerUri] = useState<string>();
   const [correctingId, setCorrectingId] = useState(false);
   const [trainerDraft, setTrainerDraft] = useState<TrainerProfile>(trainer);
   const [multiplayerDraft, setMultiplayerDraft] = useState<MultiplayerSettings>(defaultMultiplayerSettings);
@@ -84,6 +85,7 @@ export function DexScreen() {
   useEffect(() => {
     setDetailUsesModel(false);
     setCorrectingId(false);
+    setPhotoViewerUri(undefined);
   }, [selected, selectedCaptureId]);
 
   useFocusEffect(useCallback(() => {
@@ -365,7 +367,7 @@ export function DexScreen() {
         <View style={styles.detailCard}>
           <ScrollView showsVerticalScrollIndicator={false}>
             {showDetailImage && detailImageUri
-              ? <View style={styles.detailHeroWrap}><Image source={{ uri: detailImageUri }} style={styles.detailHeroPhoto} />{detailUsesReferenceImage ? <View style={[styles.referenceBadge, styles.detailReferenceBadge]}><Text style={styles.referenceBadgeText}>Reference</Text></View> : null}</View>
+              ? <Pressable accessibilityRole="button" accessibilityLabel={`View ${detailPhotoLabel} full screen`} style={styles.detailHeroWrap} onPress={() => setPhotoViewerUri(detailImageUri)}><Image source={{ uri: detailImageUri }} style={styles.detailHeroPhoto} />{detailUsesReferenceImage ? <View style={[styles.referenceBadge, styles.detailReferenceBadge]}><Text style={styles.referenceBadgeText}>Reference</Text></View> : null}</Pressable>
               : selected && selected.identified !== false ? <Bird3DPreview commonName={selected.commonName} rarity={selected.rarity} height={190} /> : null}
             {detailImageUri && selected?.identified !== false ? <Pressable accessibilityRole="button" style={styles.visualToggle} onPress={() => setDetailUsesModel((current) => !current)}>
               <Text style={styles.visualToggleText}>{detailUsesModel ? `View ${detailPhotoLabel}` : "View 3D model"}</Text>
@@ -454,6 +456,14 @@ export function DexScreen() {
             </View>
           </ScrollView>
         </View>
+      </View>
+    </Modal>
+    <Modal visible={Boolean(photoViewerUri)} transparent animationType="fade" onRequestClose={() => setPhotoViewerUri(undefined)}>
+      <View style={styles.photoViewerBackdrop}>
+        {photoViewerUri ? <Image source={{ uri: photoViewerUri }} style={styles.photoViewerImage} resizeMode="contain" /> : null}
+        <Pressable accessibilityRole="button" accessibilityLabel="Close full screen photo" style={styles.photoViewerClose} onPress={() => setPhotoViewerUri(undefined)}>
+          <Ionicons name="close" size={24} color="#ffffff" />
+        </Pressable>
       </View>
     </Modal>
     <Modal visible={Boolean(pendingRelease)} transparent animationType="fade" onRequestClose={() => setPendingRelease(undefined)}>
@@ -583,6 +593,9 @@ const styles = StyleSheet.create({
   detailScientific: { color: "#67786d", fontStyle: "italic", textAlign: "center", marginTop: 2 },
   detailStats: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 6, marginTop: 10 },
   detailStat: { color: "#385144", backgroundColor: "#e7f0e9", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 5, fontSize: 11, fontWeight: "800", overflow: "hidden" },
+  photoViewerBackdrop: { flex: 1, backgroundColor: "#000000f2", alignItems: "center", justifyContent: "center" },
+  photoViewerImage: { width: "100%", height: "100%" },
+  photoViewerClose: { position: "absolute", top: 42, right: 18, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: "#ffffff26" },
   detailHeroWrap: { position: "relative" },
   detailHeroPhoto: { width: "100%", height: 190, borderRadius: 16, backgroundColor: "#dce6df", resizeMode: "cover" },
   referenceBadge: { position: "absolute", right: 6, top: 6, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 3, backgroundColor: "rgba(31, 45, 39, .78)" },
