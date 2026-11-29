@@ -253,9 +253,9 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
     canonicalKey = canonical?.canonicalKey;
     canonicalSciName = canonical?.canonicalSciName;
     sciName = canonical?.canonicalSciName ?? sciName;
+    if (photoVersion.current !== version) return;
     pendingAlternativeSelections.current = Math.max(0, pendingAlternativeSelections.current - 1);
     setSelectingAlternative(pendingAlternativeSelections.current > 0);
-    if (photoVersion.current !== version) return;
     setResult({
       ...result,
       isBird: true,
