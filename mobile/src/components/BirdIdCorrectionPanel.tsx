@@ -136,13 +136,15 @@ export function BirdIdCorrectionPanel({ capture, onCorrected }: { capture: Captu
     try {
       const proposal = assessment ?? await resolveProposal();
       const sciName = proposal.proposedSciName ?? null;
-      const recheckSuggested = recheck?.commonName?.toLowerCase() === proposal.proposedName.toLowerCase()
-        || recheck?.alternatives?.some((alternative) => alternative.commonName.toLowerCase() === proposal.proposedName.toLowerCase());
+      const recheckPrimary = recheck?.commonName?.toLowerCase() === proposal.proposedName.toLowerCase();
+      const recheckAlternative = !recheckPrimary && recheck?.alternatives?.some((alternative) => alternative.commonName.toLowerCase() === proposal.proposedName.toLowerCase());
       const provenanceNote = assessment
         ? `${assessmentCopy(assessment)}. ${assessment.result.explanation}`
-        : recheckSuggested && recheck
+        : recheckPrimary && recheck
           ? `Fresh AI re-check suggested this species${recheck.reasoning ? `: ${recheck.reasoning}` : "."}`
-          : "Manually corrected by the observer without AI comparison.";
+          : recheckAlternative
+            ? "Fresh AI re-check listed this species as an alternative possibility."
+            : "Manually corrected by the observer without AI comparison.";
       const updated = await updateCaptureIdentification(capture.id, {
         speciesCode: proposal.speciesCode,
         commonName: proposal.proposedName,
