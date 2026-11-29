@@ -249,17 +249,35 @@ function rebuildSpeciesCaptureCounts(captures: CaptureRecord[]): SpeciesCountGro
   return groups;
 }
 
+function decrementSpeciesCaptureCount(groups: SpeciesCountGroup[], aliases: string[]): SpeciesCountGroup[] {
+  const uniqueAliases = [...new Set(aliases.filter(Boolean))];
+  if (!uniqueAliases.length) return groups;
+  const matching = groups.filter((group) => group.aliases.some((alias) => uniqueAliases.includes(alias)));
+  if (!matching.length) return groups;
+  const remaining = groups.filter((group) => !matching.includes(group));
+  const mergedAliases = [...new Set(matching.flatMap((group) => group.aliases))];
+  const count = Math.max(0, matching.reduce((total, group) => total + group.count, 0) - 1);
+  return count ? [...remaining, { aliases: mergedAliases, count }] : remaining;
+}
+
 export async function updateCaptureIdentification(captureId: string, patch: Pick<CaptureRecord, "speciesCode" | "commonName" | "sciName" | "canonicalKey" | "rarity" | "identificationSource" | "identificationNote" | "identificationOverriddenAt">): Promise<CaptureRecord | undefined> {
   const captures = await listCaptures();
   let updated: CaptureRecord | undefined;
+  let previous: CaptureRecord | undefined;
   const nextCaptures = captures.map((capture) => {
     if (capture.id !== captureId) return capture;
-    updated = { ...capture, ...patch };
+    previous = capture;
+    updated = { ...capture, ...patch, verified: patch.identificationSource === "user-override" ? false : capture.verified };
     return updated;
   });
-  if (!updated) return undefined;
+  if (!updated || !previous) return undefined;
+  const countGroups = await readSpeciesCaptureCounts(captures);
+  const decremented = decrementSpeciesCaptureCount(countGroups, speciesKeyAliases(previous.speciesCode, previous.commonName, previous.sciName, previous.canonicalKey));
+  const incremented = applySpeciesCaptureCount(decremented, speciesKeyAliases(updated.speciesCode, updated.commonName, updated.sciName, updated.canonicalKey)).groups;
+  const discovered = await listDiscoveredKeys();
+  speciesKeyAliases(updated.speciesCode, updated.commonName, updated.sciName, updated.canonicalKey).forEach((alias) => discovered.add(alias));
   await AsyncStorage.setItem(CAPTURES_KEY, JSON.stringify(nextCaptures));
-  await writeSpeciesCaptureCounts(rebuildSpeciesCaptureCounts(nextCaptures));
+  await Promise.all([writeSpeciesCaptureCounts(incremented), writeDiscoveredKeys(discovered)]);
   notifyCollectionChanged();
   return updated;
 }
