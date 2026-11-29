@@ -232,16 +232,17 @@ export async function identifyBird(
   if (provider === "heuristic") return { ...heuristicIdentify(), provider: "heuristic" };
   const candidates = [...new Set<BirdIdProvider>([provider, "gemini", "openai", "huggingface"])]
     .filter((candidate) => candidate === provider || (candidate === "gemini" && keys.gemini) || (candidate === "openai" && keys.openai) || (candidate === "huggingface" && keys.huggingface));
+  let negativeResult: (BirdIdentification & { provider: BirdIdProvider }) | undefined;
   for (const candidate of candidates) {
     try {
       const result = await identifyWithProvider(imageBase64, hints, candidate, keys);
       if (result.isBird || result.commonName || result.sciName) return result;
-      if (candidate === provider) return result;
+      negativeResult ??= result;
     } catch (error) {
       console.error(`${candidate} bird identification failed`, error);
     }
   }
-  return { ...heuristicIdentify(), provider: "heuristic" };
+  return negativeResult ?? { ...heuristicIdentify(), provider: "heuristic" };
 }
 
 function comparisonPrompt(currentName: string, proposedName: string, hints: string[]): string {
