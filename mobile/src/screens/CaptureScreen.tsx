@@ -153,10 +153,12 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   const chooseAlternative = async (alternative: { commonName: string; sciName?: string | null; confidence?: number }) => {
     if (!result || busy) return;
     let canonicalKey: string | undefined;
+    let canonicalSciName: string | undefined;
     let sciName = alternative.sciName ?? null;
     try {
       const [canonical] = await canonicalizeSpecies([{ commonName: alternative.commonName, sciName }]);
       canonicalKey = canonical?.canonicalKey;
+      canonicalSciName = canonical?.canonicalSciName;
       sciName = canonical?.canonicalSciName ?? sciName;
     } catch { /* Alternative still works with its provider-provided identity. */ }
     setResult({
@@ -165,6 +167,9 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
       commonName: alternative.commonName,
       sciName,
       canonicalKey,
+      canonicalSciName,
+      imageUrl: undefined,
+      imageAttribution: undefined,
       confidence: alternative.confidence ?? result.confidence,
     });
     setNotice(`Using ${alternative.commonName} from the AI alternatives.`);
