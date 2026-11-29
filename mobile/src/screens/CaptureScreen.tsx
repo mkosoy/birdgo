@@ -150,6 +150,26 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
     }
   };
 
+  const chooseAlternative = async (alternative: { commonName: string; sciName?: string | null; confidence?: number }) => {
+    if (!result || busy) return;
+    let canonicalKey: string | undefined;
+    let sciName = alternative.sciName ?? null;
+    try {
+      const [canonical] = await canonicalizeSpecies([{ commonName: alternative.commonName, sciName }]);
+      canonicalKey = canonical?.canonicalKey;
+      sciName = canonical?.canonicalSciName ?? sciName;
+    } catch { /* Alternative still works with its provider-provided identity. */ }
+    setResult({
+      ...result,
+      isBird: true,
+      commonName: alternative.commonName,
+      sciName,
+      canonicalKey,
+      confidence: alternative.confidence ?? result.confidence,
+    });
+    setNotice(`Using ${alternative.commonName} from the AI alternatives.`);
+  };
+
   const takePhoto = async () => {
     const photo = await camera.current?.takePictureAsync({ base64: true, quality: 0.7 });
     if (photo?.uri) await processPhoto(photo.uri, photo.base64);
@@ -388,6 +408,13 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
             : result.isBird
             ? <><Text style={styles.scientific}>{resultSciName ?? "Scientific name unknown"}</Text><Text style={styles.confidence}>{result.provider === "heuristic" ? "Unverified identification" : `${Math.round(result.confidence * 100)}% confidence`}</Text></>
             : <Text style={styles.confidence}>No species identified. You can save this as an unidentified photo.</Text>}
+        {result.reasoning ? <Text numberOfLines={3} style={styles.reasoning}>AI notes: {result.reasoning}</Text> : null}
+        {result.alternatives?.length ? <View style={styles.alternativesWrap}>
+          <Text style={styles.alternativesLabel}>Other possibilities</Text>
+          <View style={styles.alternativesRow}>{result.alternatives.map((alternative) => <Pressable key={`${alternative.commonName}:${alternative.sciName ?? ""}`} accessibilityRole="button" accessibilityLabel={`Use alternative ${alternative.commonName}`} style={styles.alternativeChip} onPress={() => void chooseAlternative(alternative)}>
+            <Text style={styles.alternativeText}>{alternative.commonName}</Text>
+          </Pressable>)}</View>
+        </View> : null}
         <Pressable disabled={saving || Boolean(savedPhotoUri)} style={[styles.button, (saving || Boolean(savedPhotoUri)) && styles.disabledButton]} onPress={() => void addToCollection()}><Text style={styles.buttonText}>{savedPhotoUri ? "Added to collection" : targetHintApplied || result.isBird ? "Add to collection" : "Save unidentified photo"}</Text></Pressable>
       </View>}
       {notice && <Text style={styles.notice}>{notice}</Text>}
@@ -429,6 +456,12 @@ const styles = StyleSheet.create({
   resultTitle: { color: "#fff", fontSize: 21, fontWeight: "700" },
   scientific: { color: "#c9ddce", fontStyle: "italic" },
   confidence: { color: "#d7e8da" },
+  reasoning: { color: "#aac4b2", fontSize: 11, lineHeight: 15, textAlign: "center" },
+  alternativesWrap: { width: "100%", alignItems: "center", gap: 4 },
+  alternativesLabel: { color: "#9fc7ad", fontSize: 10, fontWeight: "900", textTransform: "uppercase", letterSpacing: .7 },
+  alternativesRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 6 },
+  alternativeChip: { minHeight: 32, borderRadius: 16, paddingHorizontal: 10, justifyContent: "center", backgroundColor: "#244432", borderWidth: 1, borderColor: "#52735f" },
+  alternativeText: { color: "#e2f0e6", fontSize: 11, fontWeight: "800" },
   targetBanner: { width: "100%", maxWidth: 390, minHeight: 58, borderRadius: 14, backgroundColor: "#1d3529", borderWidth: 1, borderColor: "#3f6a51", flexDirection: "row", alignItems: "center", padding: 8, gap: 10 },
   targetImage: { width: 42, height: 42, borderRadius: 21, backgroundColor: "#dce6df" },
   targetCopy: { flex: 1, minWidth: 0 },
