@@ -128,6 +128,7 @@ export interface CaptureRecord {
   photoUri?: string;
   photoEvidenceProvided?: boolean;
   timestamp: string;
+  photoTakenAt?: string;
   location: Coordinates;
   rarity?: BirdRarity;
   verified?: boolean;

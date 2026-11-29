@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import type { CaptureRecord } from "../types";
-import { connectInaturalist, disconnectInaturalist, inaturalistConfigured, inaturalistPostForCapture, loadInaturalistSession, postCaptureToInaturalist, type InaturalistSession } from "../utils/inaturalist";
+import { connectInaturalist, disconnectInaturalist, inaturalistConfigured, inaturalistPostForCapture, loadInaturalistSession, postCaptureToInaturalist, hasReliableSightingLocation, type InaturalistSession } from "../utils/inaturalist";
 
 export function InaturalistPanel({ capture }: { capture: CaptureRecord }) {
   const [session, setSession] = useState<InaturalistSession>();
@@ -35,7 +35,7 @@ export function InaturalistPanel({ capture }: { capture: CaptureRecord }) {
   };
 
   const post = async () => {
-    if (!session || busy) return;
+    if (!session || busy || !reliableLocation) return;
     setBusy(true);
     setMessage(undefined);
     try {
@@ -49,10 +49,16 @@ export function InaturalistPanel({ capture }: { capture: CaptureRecord }) {
     }
   };
 
+  const reliableLocation = hasReliableSightingLocation(capture);
+
   const copyEbirdDetails = async () => {
+    if (!reliableLocation) {
+      setMessage("This observation does not have reliable device GPS, so its location should not be exported as a community-science sighting.");
+      return;
+    }
     const lines = [
       `${capture.commonName}${capture.sciName ? ` (${capture.sciName})` : ""} — 1 individual`,
-      `Observed: ${new Date(capture.timestamp).toLocaleString()}`,
+      `Observed: ${new Date(capture.photoTakenAt ?? capture.timestamp).toLocaleString()}${capture.photoTakenAt ? "" : " (BirdGo save time; original photo time unavailable)"}`,
       `Coordinates: ${capture.location.latitude.toFixed(5)}, ${capture.location.longitude.toFixed(5)}`,
       "Notes: Recorded with BirdGo. eBird requires checklist effort/protocol details; review before submitting.",
     ];
@@ -64,7 +70,8 @@ export function InaturalistPanel({ capture }: { capture: CaptureRecord }) {
   return <View style={styles.panel}>
     <Text style={styles.title}>Community records</Text>
     <Text style={styles.copy}>Contribute this observation beyond BirdGo. eBird requires manual checklist entry; iNaturalist supports direct per-user posting after you connect it; its public coordinates are obscured.</Text>
-    <Pressable accessibilityRole="button" accessibilityLabel={`Copy ${capture.commonName} eBird checklist details`} style={styles.ebirdButton} onPress={() => void copyEbirdDetails()}>
+    {!reliableLocation ? <Text style={styles.locationWarning}>Device GPS was unavailable when this was saved, so community-science export is disabled rather than publishing a fallback location.</Text> : null}
+    <Pressable accessibilityRole="button" accessibilityLabel={`Copy ${capture.commonName} eBird checklist details`} disabled={!reliableLocation} style={[styles.ebirdButton, !reliableLocation && styles.disabled]} onPress={() => void copyEbirdDetails()}>
       <Text style={styles.secondaryText}>Copy details + open eBird</Text>
     </Pressable>
     {inaturalistConfigured() ? <>
@@ -74,7 +81,7 @@ export function InaturalistPanel({ capture }: { capture: CaptureRecord }) {
       <Pressable accessibilityRole="button" accessibilityLabel="Open iNaturalist observation" style={styles.secondaryButton} onPress={() => void Linking.openURL(posted.url)}>
         <Text style={styles.secondaryText}>Open observation</Text>
       </Pressable>
-    </View> : session ? <Pressable accessibilityRole="button" accessibilityLabel={`Post ${capture.commonName} to iNaturalist`} disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={() => void post()}>
+    </View> : session ? <Pressable accessibilityRole="button" accessibilityLabel={`Post ${capture.commonName} to iNaturalist`} disabled={busy || !reliableLocation} style={[styles.button, (busy || !reliableLocation) && styles.disabled]} onPress={() => void post()}>
       {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Post this sighting</Text>}
     </Pressable> : <Pressable accessibilityRole="button" accessibilityLabel="Connect iNaturalist" disabled={busy} style={[styles.button, busy && styles.disabled]} onPress={() => void connect()}>
       {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Connect iNaturalist</Text>}
@@ -96,6 +103,7 @@ const styles = StyleSheet.create({
   ebirdButton: { minHeight: 38, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: "#dcebdd", paddingHorizontal: 10 },
   inatTitle: { color: "#173c2b", fontWeight: "900", fontSize: 12, marginTop: 4 },
   unconfigured: { color: "#728176", fontSize: 11, lineHeight: 15 },
+  locationWarning: { color: "#80612f", fontSize: 11, lineHeight: 15, fontWeight: "700" },
   disabled: { opacity: 0.6 },
   buttonText: { color: "#fff", fontWeight: "900", fontSize: 12 },
   secondaryText: { color: "#173c2b", fontWeight: "900", fontSize: 12 },

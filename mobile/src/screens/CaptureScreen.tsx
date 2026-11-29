@@ -80,6 +80,17 @@ async function persistPhotoForCapture(uri: string, base64?: string | null): Prom
   }
 }
 
+function dateFromExif(exif: unknown): string | undefined {
+  if (!exif || typeof exif !== "object") return undefined;
+  const record = exif as Record<string, unknown>;
+  const raw = record.DateTimeOriginal ?? record.DateTimeDigitized ?? record.DateTime;
+  if (typeof raw !== "string") return undefined;
+  const match = raw.trim().match(/^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+  if (!match) return undefined;
+  const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}`);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+}
+
 export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
@@ -88,6 +99,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   const [cameraType, setCameraType] = useState<CameraType>("back");
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [photoBase64, setPhotoBase64] = useState<string | null>(null);
+  const [photoTakenAt, setPhotoTakenAt] = useState<string>();
   const [result, setResult] = useState<Awaited<ReturnType<typeof identifyBird>> | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -124,6 +136,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
       if (hintChanged) {
         setPhotoUri(null);
         setPhotoBase64(null);
+        setPhotoTakenAt(undefined);
         setResult(null);
         setNotice(null);
         setConfirmingHonor(false);
@@ -133,9 +146,10 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
     }
   }, [hint, photoUri]);
 
-  const processPhoto = async (uri: string, base64?: string | null) => {
+  const processPhoto = async (uri: string, base64?: string | null, takenAt?: string) => {
     setEncounterHint(hint);
     setPhotoUri(uri);
+    setPhotoTakenAt(takenAt);
     setResult(null);
     setNotice(null);
     setSavedPhotoUri(null);
@@ -182,8 +196,8 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   };
 
   const takePhoto = async () => {
-    const photo = await camera.current?.takePictureAsync({ base64: true, quality: 0.7 });
-    if (photo?.uri) await processPhoto(photo.uri, photo.base64);
+    const photo = await camera.current?.takePictureAsync({ base64: true, quality: 0.7, exif: true });
+    if (photo?.uri) await processPhoto(photo.uri, photo.base64, dateFromExif(photo.exif) ?? new Date().toISOString());
   };
 
   const pickPhoto = async () => {
@@ -192,8 +206,8 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
       setNotice("Photo permission needed. Allow library access or use the camera.");
       return;
     }
-    const selected = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.7 });
-    if (!selected.canceled && selected.assets[0]) await processPhoto(selected.assets[0].uri, selected.assets[0].base64);
+    const selected = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, base64: true, quality: 0.7, exif: true });
+    if (!selected.canceled && selected.assets[0]) await processPhoto(selected.assets[0].uri, selected.assets[0].base64, dateFromExif(selected.assets[0].exif));
   };
 
   const speciesContext = () => {
@@ -310,6 +324,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
         canonicalKey,
         photoUri: persistentPhotoUri,
         timestamp: new Date().toISOString(),
+        ...(photoTakenAt ? { photoTakenAt } : {}),
         location,
         rarity,
         verified,

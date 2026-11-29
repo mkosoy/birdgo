@@ -8,6 +8,7 @@ import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
 import { createInaturalistObservation, exchangeInaturalistCode } from "../api";
 import type { CaptureRecord } from "../types";
+import { SF_COORDS } from "../config";
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -170,17 +171,25 @@ async function readPhotoBase64(photoUri: string): Promise<string | undefined> {
   }
 }
 
+
+export function hasReliableSightingLocation(capture: CaptureRecord): boolean {
+  return Math.abs(capture.location.latitude - SF_COORDS.latitude) > 0.000001 || Math.abs(capture.location.longitude - SF_COORDS.longitude) > 0.000001;
+}
+
 export async function postCaptureToInaturalist(session: InaturalistSession, capture: CaptureRecord): Promise<{ observationId: number; url: string; photoUploaded: boolean }> {
   const existing = await inaturalistPostForCapture(capture.id);
   if (existing) return { ...existing, photoUploaded: existing.photoUploaded ?? false };
+  if (!hasReliableSightingLocation(capture)) throw new Error("This observation does not have reliable device GPS, so it should not be posted as a community-science location.");
+  const observedOn = capture.photoTakenAt ?? capture.timestamp;
+  const timeCaveat = capture.photoTakenAt ? "" : " Original photo time was unavailable; the observation date uses the BirdGo save time."
   const result = await createInaturalistObservation({
     accessToken: session.accessToken,
     speciesGuess: capture.commonName,
     sciName: capture.sciName,
-    observedOn: capture.timestamp,
+    observedOn,
     latitude: capture.location.latitude,
     longitude: capture.location.longitude,
-    description: `Recorded from BirdGo. BirdGo ID source: ${capture.identificationSource ?? "unknown"}. Please confirm the community identification on iNaturalist.`,
+    description: `Recorded from BirdGo. BirdGo ID source: ${capture.identificationSource ?? "unknown"}. Please confirm the community identification on iNaturalist.${timeCaveat}`,
     ...(capture.photoUri ? { photoBase64: await readPhotoBase64(capture.photoUri) } : {}),
   });
   const posted = { observationId: result.observationId, url: result.url, postedAt: new Date().toISOString(), photoUploaded: result.photoUploaded };
