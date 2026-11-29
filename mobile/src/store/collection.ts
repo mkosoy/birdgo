@@ -1,4 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Platform } from "react-native";
+import * as FileSystem from "expo-file-system";
 import type { Coordinates, CaptureRecord, SeenSpecies, SkyfriendRecord } from "../types";
 import { applySpeciesCaptureCount, speciesKey, speciesKeyAliases, xpForCapture, type SpeciesCountGroup } from "../utils/progression";
 import { notifyCollectionChanged } from "../utils/collectionEvents";
@@ -54,9 +56,44 @@ export async function addSkyfriend(record: SkyfriendRecord): Promise<SkyfriendRe
   return record;
 }
 
+let capturePhotoMigration: Promise<void> | undefined;
+
+async function migrateCapturePhotos(captures: CaptureRecord[]): Promise<CaptureRecord[]> {
+  if (Platform.OS === "web" || !FileSystem.documentDirectory) return captures;
+  let changed = false;
+  const directory = `${FileSystem.documentDirectory}captures/`;
+  const migrated = await Promise.all(captures.map(async (capture) => {
+    const uri = capture.photoUri;
+    if (!uri || uri.startsWith("data:") || uri.startsWith(directory) || uri.startsWith("http")) return capture;
+    try {
+      const info = await FileSystem.getInfoAsync(uri);
+      if (!info.exists) return capture;
+      await FileSystem.makeDirectoryAsync(directory, { intermediates: true }).catch(() => undefined);
+      const extension = uri.toLowerCase().includes(".png") ? "png" : "jpg";
+      const target = `${directory}${capture.id}.${extension}`;
+      const targetInfo = await FileSystem.getInfoAsync(target);
+      if (!targetInfo.exists) await FileSystem.copyAsync({ from: uri, to: target });
+      changed = true;
+      return { ...capture, photoUri: target };
+    } catch {
+      return capture;
+    }
+  }));
+  return changed ? migrated : captures;
+}
+
 export async function listCaptures(): Promise<CaptureRecord[]> {
   const raw = await AsyncStorage.getItem(CAPTURES_KEY);
-  return raw ? (JSON.parse(raw) as CaptureRecord[]) : [];
+  const captures = raw ? (JSON.parse(raw) as CaptureRecord[]) : [];
+  if (!capturePhotoMigration) {
+    capturePhotoMigration = (async () => {
+      const migrated = await migrateCapturePhotos(captures);
+      if (migrated !== captures) await AsyncStorage.setItem(CAPTURES_KEY, JSON.stringify(migrated));
+    })().catch(() => undefined);
+  }
+  await capturePhotoMigration;
+  const migratedRaw = await AsyncStorage.getItem(CAPTURES_KEY);
+  return migratedRaw ? (JSON.parse(migratedRaw) as CaptureRecord[]) : captures;
 }
 
 async function readNumber(key: string): Promise<number> {
@@ -175,11 +212,7 @@ async function readSpeciesCaptureCounts(captures: CaptureRecord[]): Promise<Spec
       }
     } catch { /* rebuild below */ }
   }
-  let groups: SpeciesCountGroup[] = [];
-  [...captures].reverse().forEach((capture) => {
-    groups = applySpeciesCaptureCount(groups, speciesKeyAliases(capture.speciesCode, capture.commonName, capture.sciName, capture.canonicalKey)).groups;
-  });
-  return groups;
+  return rebuildSpeciesCaptureCounts(captures);
 }
 
 async function writeSpeciesCaptureCounts(groups: SpeciesCountGroup[]): Promise<void> {
@@ -206,6 +239,29 @@ function derivedCaptureEvents(captures: CaptureRecord[]): XpEvent[] {
     const xp = capture.xpAwarded ?? xpForCapture(capture, isNewSpecies, priorCaptureCount, false);
     return xp > 0 ? [{ captureId: capture.id, xp }] : [];
   });
+}
+
+function rebuildSpeciesCaptureCounts(captures: CaptureRecord[]): SpeciesCountGroup[] {
+  let groups: SpeciesCountGroup[] = [];
+  [...captures].reverse().forEach((capture) => {
+    groups = applySpeciesCaptureCount(groups, speciesKeyAliases(capture.speciesCode, capture.commonName, capture.sciName, capture.canonicalKey)).groups;
+  });
+  return groups;
+}
+
+export async function updateCaptureIdentification(captureId: string, patch: Pick<CaptureRecord, "speciesCode" | "commonName" | "sciName" | "canonicalKey" | "rarity" | "identificationSource" | "identificationNote" | "identificationOverriddenAt">): Promise<CaptureRecord | undefined> {
+  const captures = await listCaptures();
+  let updated: CaptureRecord | undefined;
+  const nextCaptures = captures.map((capture) => {
+    if (capture.id !== captureId) return capture;
+    updated = { ...capture, ...patch };
+    return updated;
+  });
+  if (!updated) return undefined;
+  await AsyncStorage.setItem(CAPTURES_KEY, JSON.stringify(nextCaptures));
+  await writeSpeciesCaptureCounts(rebuildSpeciesCaptureCounts(nextCaptures));
+  notifyCollectionChanged();
+  return updated;
 }
 
 export async function addCapture(capture: CaptureRecord): Promise<CaptureRecord> {

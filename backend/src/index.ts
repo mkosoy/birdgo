@@ -11,7 +11,7 @@ import {
   type EbirdObservation,
 } from "./ebird.js";
 import { fetchInatBirdAbundance, fetchInatBirds, fetchSpeciesReferenceImage } from "./inaturalist.js";
-import { identifyBird, type BirdIdProvider } from "./birdId.js";
+import { compareBirdIdentification, identifyBird, type BirdIdProvider } from "./birdId.js";
 import { canonicalizeSpecies, type SpeciesIdentityInput } from "./taxonomy.js";
 import { fetchSpeciesGuide } from "./speciesGuide.js";
 import { readSyncRecord, syncKeyFromSecret, syncStorageConfigured, writeSyncRecordIfRevision } from "./sync.js";
@@ -36,9 +36,11 @@ const provider: BirdIdProvider = configuredProviderIsValid
   ? configuredProvider as BirdIdProvider
   : process.env.GEMINI_API_KEY
     ? "gemini"
-    : process.env.HUGGINGFACE_API_KEY
-      ? "huggingface"
-      : "heuristic";
+    : process.env.OPENAI_API_KEY
+      ? "openai"
+      : process.env.HUGGINGFACE_API_KEY
+        ? "huggingface"
+        : "heuristic";
 app.use(cors());
 app.use(express.json({ limit: "15mb" }));
 app.use((request, _response, next) => {
@@ -839,6 +841,34 @@ app.get("/api/multiplayer/nearby", async (request, response) => {
   } catch (error) {
     console.error(error);
     response.status(502).json({ error: "Unable to load nearby players.", status: 502 });
+  }
+});
+
+app.post("/api/identify/compare", async (request, response) => {
+  if (identifyRateLimited(request)) {
+    response.status(429).json({ error: "Too many identification requests. Try again shortly.", status: 429 });
+    return;
+  }
+  const body = request.body as { imageBase64?: unknown; currentName?: unknown; proposedName?: unknown; hints?: unknown } | undefined;
+  const imageBase64 = typeof body?.imageBase64 === "string" ? body.imageBase64 : "";
+  const currentName = typeof body?.currentName === "string" ? body.currentName.trim().slice(0, 120) : "";
+  const proposedName = typeof body?.proposedName === "string" ? body.proposedName.trim().slice(0, 120) : "";
+  if (!imageBase64 || !currentName || !proposedName) {
+    response.status(400).json({ error: "imageBase64, currentName, and proposedName are required.", status: 400 });
+    return;
+  }
+  const validHints = Array.isArray(body?.hints)
+    ? body.hints.filter((hint): hint is string => typeof hint === "string").map((hint) => hint.trim().slice(0, 120)).filter(Boolean).slice(0, 5)
+    : [];
+  try {
+    const comparison = await compareBirdIdentification(imageBase64, currentName, proposedName, validHints, {
+      gemini: process.env.GEMINI_API_KEY,
+      openai: process.env.OPENAI_API_KEY,
+    }, process.env.GEMINI_BIRD_MODEL);
+    response.json(comparison);
+  } catch (error) {
+    console.error(error);
+    response.status(503).json({ error: "Bird ID comparison is unavailable right now.", status: 503 });
   }
 });
 

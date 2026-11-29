@@ -132,6 +132,9 @@ export interface CaptureRecord {
   rarity?: BirdRarity;
   verified?: boolean;
   xpAwarded?: number;
+  identificationSource?: "ai" | "nearby-hint" | "honor" | "user-override";
+  identificationNote?: string;
+  identificationOverriddenAt?: string;
 }
 
 export interface IdentificationResult {
@@ -142,8 +145,18 @@ export interface IdentificationResult {
   canonicalSciName?: string;
   confidence: number;
   provider: string;
+  reasoning?: string;
+  alternatives?: Array<{ commonName: string; sciName?: string | null; confidence?: number }>;
   imageUrl?: string;
   imageAttribution?: string;
+}
+
+export interface BirdComparisonResult {
+  assessment: "current" | "proposed" | "uncertain";
+  confidence: number;
+  explanation: string;
+  keyDifferences: string[];
+  provider: string;
 }
 
 export interface SkyfriendRecord {

@@ -9,6 +9,7 @@ import { defaultMultiplayerSettings, loadMultiplayerSettings, saveMultiplayerSet
 import { syncMultiplayerProfile } from "../utils/multiplayerShare";
 import { BackupRestoreCard } from "../components/BackupRestoreCard";
 import { Bird3DPreview } from "../components/Bird3DPreview";
+import { BirdIdCorrectionPanel } from "../components/BirdIdCorrectionPanel";
 import { DailyQuests } from "../components/DailyQuests";
 import { EarTrainingQuiz } from "../components/EarTrainingQuiz";
 import { SpeciesGuide } from "../components/SpeciesGuide";
@@ -53,14 +54,21 @@ function displayName(entry: SpeciesDexEntry): string {
   return entry.identified === false ? "Unidentified photo" : entry.commonName;
 }
 
+function captureEvidenceLabel(capture: CaptureRecord): string {
+  if (capture.identificationSource === "user-override") return capture.photoUri ? "Observer-corrected photo" : "Observer-corrected sighting";
+  return capture.verified ? "AI verified photo" : capture.photoUri ? "Unverified photo" : "Honor-system sighting";
+}
+
 export function DexScreen() {
   const { captures, seenSpecies, skyfriends, xp, questRewards, speciesCaptureCounts, loading, refresh, claimQuest } = useCollection();
   const { trainer, saveTrainer, refresh: refreshTrainer } = useTrainerProfile();
   const [customizing, setCustomizing] = useState(false);
   const [detailUsesModel, setDetailUsesModel] = useState(false);
+  const [correctingId, setCorrectingId] = useState(false);
   const [trainerDraft, setTrainerDraft] = useState<TrainerProfile>(trainer);
   const [multiplayerDraft, setMultiplayerDraft] = useState<MultiplayerSettings>(defaultMultiplayerSettings);
   const [selected, setSelected] = useState<SpeciesDexEntry>();
+  const [selectedCaptureId, setSelectedCaptureId] = useState<string>();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "captured" | "seen" | "rare">("all");
   const [viewMode, setViewMode] = useState<"collection" | "journal">("collection");
@@ -74,7 +82,8 @@ export function DexScreen() {
   }>();
   useEffect(() => {
     setDetailUsesModel(false);
-  }, [selected]);
+    setCorrectingId(false);
+  }, [selected, selectedCaptureId]);
 
   useFocusEffect(useCallback(() => {
     void refresh();
@@ -82,6 +91,13 @@ export function DexScreen() {
   }, [refresh]));
 
   const entries = useMemo(() => buildSpeciesDex(captures, seenSpecies), [captures, seenSpecies]);
+  useEffect(() => {
+    if (!selected) return;
+    const anchorCaptureId = selectedCaptureId ?? selected.capture?.id ?? selected.bestCapture?.id;
+    if (!anchorCaptureId) return;
+    const refreshed = entries.find((entry) => entry.captureIds.includes(anchorCaptureId));
+    if (refreshed && refreshed !== selected) setSelected(refreshed);
+  }, [entries, selected, selectedCaptureId]);
   const filteredEntries = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return entries.filter((entry) => {
@@ -118,9 +134,19 @@ export function DexScreen() {
 
   if (loading) return <View style={styles.center}><Text>Loading your Bird-dex…</Text></View>;
 
+  const openEntry = (entry: SpeciesDexEntry, captureId?: string) => {
+    setSelectedCaptureId(captureId);
+    setSelected(entry);
+  };
+
+  const closeEntry = () => {
+    setSelectedCaptureId(undefined);
+    setSelected(undefined);
+  };
+
   const release = (entry: SpeciesDexEntry) => {
     const photoCount = entry.captureIds.length;
-    setSelected(undefined);
+    closeEntry();
     setPendingRelease({
       commonName: entry.commonName,
       speciesCode: entry.speciesCode,
@@ -173,7 +199,7 @@ export function DexScreen() {
     {hallOfFameEntries.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.hallRow}>
       {hallOfFameEntries.map((entry, index) => {
         const imageUri = entry.photoUri || entry.imageUrl;
-        return <Pressable key={entry.key} style={styles.hallCard} onPress={() => setSelected(entry)}>
+        return <Pressable key={entry.key} style={styles.hallCard} onPress={() => openEntry(entry)}>
           {imageUri ? <Image source={{ uri: imageUri }} style={styles.hallImage} /> : <View style={styles.hallImageEmpty}><Text style={styles.hallBird}>🐦</Text></View>}
           {!entry.photoUri && entry.imageUrl && imageUri ? <View style={[styles.referenceBadge, styles.hallReferenceBadge]}><Text style={styles.referenceBadgeText}>Reference</Text></View> : null}
           <View style={styles.hallRank}><Text style={styles.hallRankText}>{index + 1}</Text></View>
@@ -238,7 +264,7 @@ export function DexScreen() {
   const renderCard = ({ item }: { item: SpeciesDexEntry }) => {
     const captured = item.capturedCount > 0;
     const imageUri = item.photoUri || item.imageUrl;
-    return <Pressable accessibilityRole="button" accessibilityLabel={`${displayName(item)}, ${captured ? `${item.capturedCount} captured` : "seen nearby"}`} style={[styles.card, !captured && styles.lockedCard]} onPress={() => setSelected(item)}>
+    return <Pressable accessibilityRole="button" accessibilityLabel={`${displayName(item)}, ${captured ? `${item.capturedCount} captured` : "seen nearby"}`} style={[styles.card, !captured && styles.lockedCard]} onPress={() => openEntry(item)}>
       <View style={styles.cardImageWrap}>
         {imageUri
           ? <Image source={{ uri: imageUri }} style={[styles.photo, !captured && styles.lockedPhoto]} />
@@ -258,13 +284,13 @@ export function DexScreen() {
 
   const openJournalCapture = (capture: CaptureRecord) => {
     const entry = entries.find((candidate) => candidate.captureIds.includes(capture.id));
-    if (entry) setSelected(entry);
+    if (entry) openEntry(entry, capture.id);
   };
 
   const renderJournalRow = ({ item }: { item: CaptureRecord }) => {
     const entry = entries.find((candidate) => candidate.captureIds.includes(item.id));
     const rarity = item.rarity ?? entry?.rarity ?? "common";
-    const evidence = item.verified ? "AI verified photo" : item.photoUri ? "Unverified photo" : "Honor-system sighting";
+    const evidence = captureEvidenceLabel(item);
     const coordinates = coordinateLabel(item.location?.latitude, item.location?.longitude);
     return <Pressable accessibilityRole="button" accessibilityLabel={`${item.commonName} journal record, ${journalDate(item.timestamp)}, ${evidence}, ${rarity} rarity${coordinates ? `, near ${coordinates}` : ""}`} style={styles.journalRow} onPress={() => openJournalCapture(item)}>
       {item.photoUri
@@ -310,12 +336,12 @@ export function DexScreen() {
         ListEmptyComponent={<View style={styles.noMatches}><Text style={styles.noMatchesText}>No species match this search.</Text></View>}
       />;
 
-  const selectedCapture = selected?.capture;
   const selectedCaptures = selected
     ? captures
       .filter((capture) => selected.captureIds.includes(capture.id))
       .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))
     : [];
+  const selectedCapture = (selectedCaptureId ? selectedCaptures.find((capture) => capture.id === selectedCaptureId) : undefined) ?? selected?.capture;
   const coordinates = coordinateLabel(selectedCapture?.location?.latitude, selectedCapture?.location?.longitude);
   const detailImageUri = selectedCapture?.photoUri || (selected?.identified !== false ? selected?.imageUrl : undefined);
   const showDetailImage = Boolean(detailImageUri && !detailUsesModel);
@@ -333,7 +359,7 @@ export function DexScreen() {
 
   return <View style={styles.screen}>
     {content}
-    <Modal visible={Boolean(selected)} transparent animationType="fade" onRequestClose={() => setSelected(undefined)}>
+    <Modal visible={Boolean(selected)} transparent animationType="fade" onRequestClose={closeEntry}>
       <View style={styles.modalBackdrop}>
         <View style={styles.detailCard}>
           <ScrollView showsVerticalScrollIndicator={false}>
@@ -352,25 +378,45 @@ export function DexScreen() {
               {coordinates && <Text style={styles.detailStat}>{coordinates}</Text>}
             </View>
             <Text style={styles.detailCopy}>{detailCopy}</Text>
+            {selectedCapture?.identificationSource === "user-override" ? <View style={styles.overrideNotice}>
+              <Text style={styles.overrideTitle}>Observer-corrected ID</Text>
+              {selectedCapture.identificationNote ? <Text style={styles.overrideCopy}>{selectedCapture.identificationNote}</Text> : null}
+            </View> : null}
             {selectedCaptures.length ? <View style={styles.historyArea}>
               <Text style={styles.historyTitle}>Observation history</Text>
               {selectedCaptures.slice(0, 4).map((capture) => {
                 const captureCoordinates = coordinateLabel(capture.location?.latitude, capture.location?.longitude);
-                return <View key={capture.id} style={styles.historyRow}>
+                return <Pressable key={capture.id} accessibilityRole="button" accessibilityLabel={`View ${capture.commonName} observation from ${shortDate(capture.timestamp)}`} style={[styles.historyRow, capture.id === selectedCapture?.id && styles.historyRowSelected]} onPress={() => setSelectedCaptureId(capture.id)}>
                   {capture.photoUri
                     ? <Image source={{ uri: capture.photoUri }} style={styles.historyImage} />
                     : <View style={[styles.historyImage, styles.historyImageEmpty]}><Ionicons name={capture.verified ? "camera" : "hand-left"} size={16} color="#64776c" /></View>}
                   <View style={styles.historyCopy}>
                     <Text style={styles.historyDate}>{shortDate(capture.timestamp)}</Text>
-                    <Text style={styles.historyMeta} numberOfLines={1}>{capture.verified ? "AI verified photo" : capture.photoUri ? "Unverified photo" : "Honor-system sighting"}{captureCoordinates ? ` · ${captureCoordinates}` : ""}</Text>
+                    <Text style={styles.historyMeta} numberOfLines={1}>{captureEvidenceLabel(capture)}{captureCoordinates ? ` · ${captureCoordinates}` : ""}</Text>
                   </View>
-                </View>;
+                </Pressable>;
               })}
               {selectedCaptures.length > 4 ? <Text style={styles.historyMore}>+{selectedCaptures.length - 4} more observation{selectedCaptures.length - 4 === 1 ? "" : "s"}</Text> : null}
             </View> : null}
             {selected && selected.identified !== false ? <SpeciesGuide commonName={selected.commonName} sciName={selected.sciName} compact /> : null}
+            {selectedCapture && !correctingId ? <Pressable accessibilityRole="button" accessibilityLabel={`Check or correct ${selectedCapture.commonName} identification`} style={styles.correctButton} onPress={() => setCorrectingId(true)}>
+              <Text style={styles.correctButtonText}>Check / edit ID</Text>
+            </Pressable> : null}
+            {selectedCapture && correctingId ? <BirdIdCorrectionPanel capture={selectedCapture} onCorrected={(updated) => {
+              setCorrectingId(false);
+              setSelected((current) => current ? {
+                ...current,
+                commonName: updated.commonName,
+                sciName: updated.sciName,
+                canonicalKey: updated.canonicalKey,
+                rarity: updated.rarity ?? current.rarity,
+                capture: current.capture?.id === updated.id ? updated : current.capture,
+                bestCapture: current.bestCapture?.id === updated.id ? updated : current.bestCapture,
+              } : current);
+              void refresh();
+            }} /> : null}
             <View style={styles.detailActions}>
-              <Pressable accessibilityRole="button" style={styles.modalKeep} onPress={() => setSelected(undefined)}><Text>Close</Text></Pressable>
+              <Pressable accessibilityRole="button" style={styles.modalKeep} onPress={closeEntry}><Text>Close</Text></Pressable>
               {selected?.capturedCount ? <Pressable accessibilityRole="button" style={styles.modalRelease} onPress={() => release(selected)}><Text style={styles.modalReleaseText}>Release</Text></Pressable> : null}
             </View>
           </ScrollView>
@@ -544,6 +590,9 @@ const styles = StyleSheet.create({
   visualToggle: { alignSelf: "center", marginTop: 8, borderRadius: 15, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: "#edf4ec" },
   visualToggleText: { color: "#466052", fontSize: 12, fontWeight: "800" },
   detailCopy: { color: "#687a70", fontSize: 11, lineHeight: 15, textAlign: "center", marginTop: 10 },
+  overrideNotice: { marginTop: 10, borderRadius: 10, padding: 9, backgroundColor: "#fff4cf", gap: 3 },
+  overrideTitle: { color: "#72520c", fontSize: 11, fontWeight: "900", textTransform: "uppercase", letterSpacing: .4 },
+  overrideCopy: { color: "#5d6045", fontSize: 11.5, lineHeight: 16 },
   modeSwitch: { marginTop: 12, padding: 3, borderRadius: 999, backgroundColor: "#e4ede7", flexDirection: "row", gap: 3 },
   modeButton: { flex: 1, minHeight: 34, borderRadius: 999, alignItems: "center", justifyContent: "center", paddingHorizontal: 10 },
   modeButtonActive: { backgroundColor: "#ffffff", shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 5, shadowOffset: { width: 0, height: 1 } },
@@ -561,13 +610,16 @@ const styles = StyleSheet.create({
   journalRarityChip: { borderRadius: 9, paddingHorizontal: 7, paddingVertical: 3 },
   historyArea: { marginTop: 13, padding: 11, borderRadius: 13, backgroundColor: "#f0f5f1", borderWidth: 1, borderColor: "#dfe8e2", gap: 8 },
   historyTitle: { color: "#173c2b", fontSize: 12, fontWeight: "900", textTransform: "uppercase", letterSpacing: 0.7 },
-  historyRow: { flexDirection: "row", alignItems: "center", gap: 9 },
+  historyRow: { flexDirection: "row", alignItems: "center", gap: 9, borderRadius: 8, paddingHorizontal: 3 },
+  historyRowSelected: { backgroundColor: "#e4f1e7" },
   historyImage: { width: 38, height: 38, borderRadius: 10, backgroundColor: "#d8e4db" },
   historyImageEmpty: { alignItems: "center", justifyContent: "center" },
   historyCopy: { flex: 1, minWidth: 0 },
   historyDate: { color: "#263f32", fontSize: 12, fontWeight: "900" },
   historyMeta: { color: "#68796f", fontSize: 10, fontWeight: "700", marginTop: 2 },
   historyMore: { color: "#5c6f65", fontSize: 10, fontWeight: "800", textAlign: "center", marginTop: 2 },
+  correctButton: { alignSelf: "flex-start", minHeight: 38, borderRadius: 19, paddingHorizontal: 14, alignItems: "center", justifyContent: "center", backgroundColor: "#2f7d5b", marginTop: 10 },
+  correctButtonText: { color: "#ffffff", fontSize: 12, fontWeight: "900" },
   detailActions: { flexDirection: "row", justifyContent: "flex-end", gap: 8, marginTop: 14 },
   modalCard: { width: "100%", maxWidth: 360, maxHeight: "92%", borderRadius: 16, padding: 20, backgroundColor: "#fff" },
   modalTitle: { color: "#173c2b", fontSize: 20, fontWeight: "700" },

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CameraView, useCameraPermissions, type CameraType } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
@@ -63,12 +63,30 @@ function sameSpecies(species: SeenSpecies, commonName?: string | null, sciName?:
   );
 }
 
+async function persistPhotoForCapture(uri: string, base64?: string | null): Promise<string> {
+  if (uri.startsWith("data:")) return uri;
+  if (Platform.OS === "web") {
+    return base64 ? `data:image/jpeg;base64,${base64}` : uri;
+  }
+  try {
+    const directory = `${FileSystem.documentDirectory}captures/`;
+    await FileSystem.makeDirectoryAsync(directory, { intermediates: true }).catch(() => undefined);
+    const extension = uri.toLowerCase().includes(".png") ? "png" : "jpg";
+    const target = `${directory}${Date.now()}-${Math.random().toString(36).slice(2)}.${extension}`;
+    await FileSystem.copyAsync({ from: uri, to: target });
+    return target;
+  } catch {
+    return uri;
+  }
+}
+
 export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
   const [permission, requestPermission] = useCameraPermissions();
-  const [cameraType] = useState<CameraType>("back");
+  const [cameraType, setCameraType] = useState<CameraType>("back");
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [photoBase64, setPhotoBase64] = useState<string | null>(null);
   const [result, setResult] = useState<Awaited<ReturnType<typeof identifyBird>> | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -103,6 +121,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
       setEncounterHint(hint);
       if (hintChanged) {
         setPhotoUri(null);
+        setPhotoBase64(null);
         setResult(null);
         setNotice(null);
         setConfirmingHonor(false);
@@ -122,6 +141,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
     setBusy(true);
     try {
       const encoded = base64 ?? await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+      setPhotoBase64(encoded ?? null);
       setResult(await identifyBird(encoded, hint?.comName ? [hint.comName] : []));
     } catch {
       setNotice("Identification unavailable. Check your connection and try again.");
@@ -191,6 +211,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
         location,
         rarity,
         verified: false,
+        identificationSource: "honor",
       });
       void shareCaptureWithMultiplayer(record);
       const earnedXp = record.xpAwarded ?? 0;
@@ -217,7 +238,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   };
 
   const addToCollection = async () => {
-    if (!result || !photoUri || saving || savedPhotoUri === photoUri) return;
+    if (!result || !photoUri || saving || savedPhotoUri) return;
     setSaving(true);
     try {
       let location: Coordinates = SF_COORDS;
@@ -249,17 +270,19 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
       const commonName = contextSpecies?.comName ?? result.commonName ?? sciName ?? "Unidentified bird";
       const rarity = rarityForSpecies(contextSpecies?.speciesCode, commonName, contextSpecies?.isNotable, sciName, canonicalKey, contextSpecies?.frequency, contextSpecies?.abundanceCount);
       const verified = Boolean(result.isBird && result.provider !== "heuristic" && (result.commonName || result.sciName));
+      const persistentPhotoUri = await persistPhotoForCapture(photoUri, photoBase64);
       const record = await saveCapture({
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
         speciesCode: contextSpecies?.speciesCode,
         commonName,
         sciName,
         canonicalKey,
-        photoUri,
+        photoUri: persistentPhotoUri,
         timestamp: new Date().toISOString(),
         location,
         rarity,
         verified,
+        identificationSource: verified ? "ai" : contextSpecies ? "nearby-hint" : "ai",
       });
       void shareCaptureWithMultiplayer(record);
       const earnedXp = record.xpAwarded ?? 0;
@@ -274,10 +297,10 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
         firstSpecies,
         verified,
         honorSystem: false,
-        photoUri,
+        photoUri: persistentPhotoUri,
         questUpdates,
       });
-      setSavedPhotoUri(photoUri);
+      setSavedPhotoUri(persistentPhotoUri);
       if (encounterHint) onHintConsumed?.();
     } catch {
       setNotice("Could not save this capture. Try again.");
@@ -303,6 +326,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   const closeCelebration = () => {
     setCelebration(undefined);
     setPhotoUri(null);
+    setPhotoBase64(null);
     setResult(null);
     setSavedPhotoUri(null);
   };
@@ -336,8 +360,12 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
           <Pressable accessibilityRole="button" disabled={saving} style={[styles.honorConfirmButton, saving && styles.disabledButton]} onPress={() => { setConfirmingHonor(false); void quickLogEncounter(); }}><Text style={styles.honorConfirmButtonText}>{saving ? "Logging…" : "Log sighting"}</Text></Pressable>
         </View>
       </View>}
-      {!photoUri && permission?.granted && <Pressable style={styles.shutter} onPress={() => void takePhoto()}><Text style={styles.shutterText}>●</Text></Pressable>}
-      {photoUri && <View style={styles.buttonRow}><Pressable style={[styles.button, styles.flexButton]} onPress={() => { setPhotoUri(null); setResult(null); setSavedPhotoUri(null); }}><Text style={styles.buttonText}>Try another</Text></Pressable><Pressable style={[styles.secondaryDark, styles.flexButton]} onPress={() => void pickPhoto()}><Text style={styles.lightText}>Library</Text></Pressable></View>}
+      {!photoUri && permission?.granted && <View style={styles.captureActions}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Switch to ${cameraType === "back" ? "front" : "back"} camera`} style={styles.flipButton} onPress={() => setCameraType((current) => current === "back" ? "front" : "back")}><Text style={styles.flipButtonText}>Flip</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Take bird photo" style={styles.shutter} onPress={() => void takePhoto()}><Text style={styles.shutterText}>●</Text></Pressable>
+        <View style={styles.flipSpacer} />
+      </View>}
+      {photoUri && <View style={styles.buttonRow}><Pressable style={[styles.button, styles.flexButton]} onPress={() => { setPhotoUri(null); setPhotoBase64(null); setResult(null); setSavedPhotoUri(null); }}><Text style={styles.buttonText}>Try another</Text></Pressable><Pressable style={[styles.secondaryDark, styles.flexButton]} onPress={() => void pickPhoto()}><Text style={styles.lightText}>Library</Text></Pressable></View>}
       {busy && <ActivityIndicator color="#fff" />}
       {result && !busy && <View style={styles.result}>
         {(result.isBird || contextSpecies) ? (
@@ -360,7 +388,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
             : result.isBird
             ? <><Text style={styles.scientific}>{resultSciName ?? "Scientific name unknown"}</Text><Text style={styles.confidence}>{result.provider === "heuristic" ? "Unverified identification" : `${Math.round(result.confidence * 100)}% confidence`}</Text></>
             : <Text style={styles.confidence}>No species identified. You can save this as an unidentified photo.</Text>}
-        <Pressable disabled={saving || savedPhotoUri === photoUri} style={[styles.button, (saving || savedPhotoUri === photoUri) && styles.disabledButton]} onPress={() => void addToCollection()}><Text style={styles.buttonText}>{savedPhotoUri === photoUri ? "Added to collection" : targetHintApplied || result.isBird ? "Add to collection" : "Save unidentified photo"}</Text></Pressable>
+        <Pressable disabled={saving || Boolean(savedPhotoUri)} style={[styles.button, (saving || Boolean(savedPhotoUri)) && styles.disabledButton]} onPress={() => void addToCollection()}><Text style={styles.buttonText}>{savedPhotoUri ? "Added to collection" : targetHintApplied || result.isBird ? "Add to collection" : "Save unidentified photo"}</Text></Pressable>
       </View>}
       {notice && <Text style={styles.notice}>{notice}</Text>}
     </View>
@@ -373,6 +401,10 @@ const styles = StyleSheet.create({
   camera: { flex: 1 },
   noCamera: { flex: 1, padding: 28, justifyContent: "center", alignItems: "center", gap: 14 },
   controls: { padding: 20, alignItems: "center", gap: 12 },
+  captureActions: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", width: "100%", maxWidth: 390 },
+  flipButton: { width: 54, height: 54, borderRadius: 27, alignItems: "center", justifyContent: "center", backgroundColor: "#254434", borderWidth: 1, borderColor: "#52735f" },
+  flipButtonText: { color: "#e2f0e6", fontSize: 12, fontWeight: "900" },
+  flipSpacer: { width: 54, height: 54 },
   shutter: { width: 72, height: 72, borderRadius: 36, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
   shutterText: { color: "#2f7d5b", fontSize: 50, lineHeight: 50 },
   center: { flex: 1, padding: 28, justifyContent: "center", alignItems: "center", gap: 14 },

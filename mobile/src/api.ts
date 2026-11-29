@@ -1,5 +1,5 @@
 import { API_BASE_URL } from "./config";
-import type { BirdAbundance, CanonicalSpeciesResult, EbirdObservation, ChecklistNotes, HuntWeather, IdentificationResult, MultiplayerCaptureActivity, MultiplayerPresence, MultiplayerProfile, NearbyPlayer, SpeciesGuide } from "./types";
+import type { BirdAbundance, BirdComparisonResult, CanonicalSpeciesResult, EbirdObservation, ChecklistNotes, HuntWeather, IdentificationResult, MultiplayerCaptureActivity, MultiplayerPresence, MultiplayerProfile, NearbyPlayer, SpeciesGuide } from "./types";
 
 interface RawEbirdObservation {
   lat?: number;
@@ -84,6 +84,13 @@ export function identifyBird(imageBase64: string, hints: string[]): Promise<Iden
   return request("/api/identify", {
     method: "POST",
     body: JSON.stringify({ imageBase64, hints }),
+  });
+}
+
+export function compareBirdIdentification(input: { imageBase64: string; currentName: string; proposedName: string; hints?: string[] }): Promise<BirdComparisonResult> {
+  return request("/api/identify/compare", {
+    method: "POST",
+    body: JSON.stringify(input),
   });
 }
 
