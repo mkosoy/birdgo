@@ -2,7 +2,7 @@
 
 **Pokémon Go for birdwatching.** BirdGo shows recent eBird sightings on a keyless map, lets you photograph a bird for identification, and keeps a local Bird-dex of captured and seen species.
 
-BirdGo is single-player and defaults to San Francisco (`37.7749, -122.4194`). Collections are stored locally with AsyncStorage; there are no accounts.
+BirdGo defaults to San Francisco (`37.7749, -122.4194`) when GPS is unavailable. Solo collections are stored locally first; multiplayer profiles, friends, invites, presence, and account recovery use the Supabase backend when configured.
 
 ## Architecture
 
@@ -38,6 +38,9 @@ Required:
 | `GEMINI_API_KEY` | For Gemini | Free key from [Google AI Studio](https://aistudio.google.com/app/apikey) |
 | `OPENAI_API_KEY` | For OpenAI | Paid OpenAI API key |
 | `HF_BIRD_MODEL` | No | Defaults to `dennisjooo/Birds-Classifier-EfficientNetB2` |
+| `BIRD_ID_OPENAI_FALLBACK` | No | Set `true` only if paid OpenAI may be used as an identification/comparison fallback |
+| `SUPABASE_URL` | For multiplayer persistence | Supabase project URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | For multiplayer persistence | Supabase service-role key; backend only, never expose to the client |
 
 If the selected provider has no key or fails, the backend automatically falls back to the deterministic heuristic provider.
 
@@ -117,6 +120,26 @@ Configure these Vercel environment variables:
 
 On web, the API base URL is same-origin, so requests use the deployed `/api` routes.
 
+## Multiplayer accounts and production persistence
+
+Solo birding remains guest-first. Public multiplayer identity, cross-device profile recovery, friends, invites, rewards, and durable presence/activity require Supabase.
+
+One-time setup:
+
+1. Create a Supabase project.
+2. Apply every SQL file in `backend/supabase/migrations/` in filename order.
+3. Set backend/Vercel `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
+4. Set mobile build-time `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` in Vercel/native build environments.
+5. In Supabase Auth, enable Google and Apple. Add the production web URL and the native redirect `birdgo://auth/callback` to the allowed redirect URLs.
+
+Never expose the service-role key to the mobile app. Presence remains approximate (~250m), shared bird activity remains approximate (~1km), and exact live location is not stored.
+
+## Community-science integrations
+
+iNaturalist supports direct per-user observation posting through OAuth2 PKCE. To enable it, create an iNaturalist OAuth application and set mobile build-time `EXPO_PUBLIC_INAT_CLIENT_ID` to its public client ID. Register redirect URIs for the deployed web app (for example `https://birdgo.vercel.app/`) and native app (`birdgo://inaturalist/callback`). Tokens are stored on the user's device; the backend exchanges codes and forwards user-initiated observations without keeping account credentials.
+
+eBird does not provide a public observation-writing API. BirdGo therefore offers an honest copy-details plus manual-checklist flow rather than scraping eBird or pretending automatic posting is possible. Users must still enter effort/protocol metadata in eBird.
+
 ## Bird identification
 
 The backend supports four providers:
@@ -147,6 +170,9 @@ The `provider` field reports the provider that actually produced the result, inc
 - `GET /api/birds/notable?lat=&lng=&dist=&detail=full`
 - `GET /api/taxonomy?species=`
 - `POST /api/identify`
+- `POST /api/identify/compare`
+- `POST /api/integrations/inaturalist/token`
+- `POST /api/integrations/inaturalist/observations`
 
 ## Scripts
 
