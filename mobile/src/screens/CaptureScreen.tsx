@@ -459,10 +459,10 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
             : result.isBird
             ? <><Text style={styles.scientific}>{resultSciName ?? "Scientific name unknown"}</Text><Text style={styles.confidence}>{result.provider === "heuristic" ? "Unverified identification" : `${Math.round(result.confidence * 100)}% confidence`}</Text></>
             : <Text style={styles.confidence}>No species identified. You can save this as an unidentified photo.</Text>}
-        {result.reasoning ? <Text numberOfLines={3} style={styles.reasoning}>AI notes: {result.reasoning}</Text> : null}
-        {result.alternatives?.length ? <View style={styles.alternativesWrap}>
+        {result.reasoning ? <Text numberOfLines={3} style={styles.reasoning}>AI notes for the initial identification: {result.reasoning}</Text> : null}
+        {result.alternatives?.filter((alternative) => alternative.commonName.toLowerCase() !== result.commonName?.toLowerCase()).length ? <View style={styles.alternativesWrap}>
           <Text style={styles.alternativesLabel}>Other possibilities</Text>
-          <View style={styles.alternativesRow}>{result.alternatives.map((alternative) => <Pressable key={`${alternative.commonName}:${alternative.sciName ?? ""}`} accessibilityRole="button" accessibilityLabel={`Use alternative ${alternative.commonName}`} disabled={selectingAlternative} style={[styles.alternativeChip, selectingAlternative && styles.disabledButton]} onPress={() => void chooseAlternative(alternative)}>
+          <View style={styles.alternativesRow}>{result.alternatives.filter((alternative) => alternative.commonName.toLowerCase() !== result.commonName?.toLowerCase()).map((alternative) => <Pressable key={`${alternative.commonName}:${alternative.sciName ?? ""}`} accessibilityRole="button" accessibilityLabel={`Use alternative ${alternative.commonName}`} disabled={selectingAlternative} style={[styles.alternativeChip, selectingAlternative && styles.disabledButton]} onPress={() => void chooseAlternative(alternative)}>
             <Text style={styles.alternativeText}>{alternative.commonName}</Text>
           </Pressable>)}</View>
         </View> : null}
