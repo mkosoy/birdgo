@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import * as FileSystem from "expo-file-system";
 import { canonicalizeSpecies, compareBirdIdentification, identifyBird } from "../api";
@@ -46,19 +46,30 @@ export function BirdIdCorrectionPanel({ capture, onCorrected }: { capture: Captu
   const [proposedInput, setProposedInput] = useState("");
   const [assessment, setAssessment] = useState<CorrectionAssessment>();
   const [recheck, setRecheck] = useState<IdentificationResult>();
+  const [recheckedProposal, setRecheckedProposal] = useState<{ name: string; sciName?: string | null; canonicalKey?: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const proposedName = assessment?.proposedName ?? proposedInput.trim();
 
+  useEffect(() => {
+    setProposedInput("");
+    setAssessment(undefined);
+    setRecheck(undefined);
+    setRecheckedProposal(undefined);
+    setError(undefined);
+    setNotice(undefined);
+  }, [capture.id]);
+
   const resolveProposal = async () => {
     const raw = proposedInput.trim();
     if (!raw) throw new Error("Enter the species you think this is.");
     const [canonical] = await canonicalizeSpecies([{ commonName: raw }]).catch(() => []);
+    const remembered = recheckedProposal?.name.toLowerCase() === raw.toLowerCase() ? recheckedProposal : undefined;
     return {
       proposedName: raw,
-      proposedSciName: canonical?.canonicalSciName ?? canonical?.sciName ?? null,
-      canonicalKey: canonical?.canonicalKey,
+      proposedSciName: canonical?.canonicalSciName ?? canonical?.sciName ?? remembered?.sciName ?? null,
+      canonicalKey: canonical?.canonicalKey ?? remembered?.canonicalKey,
     };
   };
 
@@ -108,8 +119,9 @@ export function BirdIdCorrectionPanel({ capture, onCorrected }: { capture: Captu
     }
   };
 
-  const useRecheckedSpecies = (name: string) => {
+  const useRecheckedSpecies = (name: string, sciName?: string | null, canonicalKey?: string) => {
     setProposedInput(name);
+    setRecheckedProposal({ name, sciName, canonicalKey });
     setAssessment(undefined);
     setNotice(`Review ${name}, compare it with AI if desired, then save the correction.`);
   };
@@ -148,17 +160,17 @@ export function BirdIdCorrectionPanel({ capture, onCorrected }: { capture: Captu
     <Text style={styles.title}>Check or correct this ID</Text>
     <Text style={styles.copy}>Current ID: {capture.commonName}. Suggest another species; AI compares visible field marks and explains the disagreement. You can still override it.</Text>
     {!capture.photoUri ? <Text style={styles.warning}>No photo is attached, so AI cannot re-check this record. Manual correction is still available.</Text> : null}
-    <TextInput value={proposedInput} onChangeText={(value) => { setProposedInput(value); setAssessment(undefined); setNotice(undefined); }} placeholder="Species you think this is" placeholderTextColor="#789086" style={styles.input} autoCapitalize="words" />
+    <TextInput value={proposedInput} onChangeText={(value) => { setProposedInput(value); setRecheckedProposal(undefined); setAssessment(undefined); setNotice(undefined); }} placeholder="Species you think this is" placeholderTextColor="#789086" style={styles.input} autoCapitalize="words" />
     {capture.photoUri ? <Pressable accessibilityRole="button" accessibilityLabel="Re-run bird identification" disabled={busy} style={[styles.recheckButton, busy && styles.disabled]} onPress={() => void runRecheck()}>
       {busy && !assessment && !recheck ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Run AI ID again</Text>}
     </Pressable> : null}
     {recheck ? <View style={styles.assessmentCard}>
       <Text style={styles.assessmentTitle}>Fresh AI read: {recheck.commonName ?? recheck.sciName ?? "Uncertain"} · {Math.round(recheck.confidence * 100)}%</Text>
       {recheck.reasoning ? <Text style={styles.assessmentCopy}>{recheck.reasoning}</Text> : null}
-      {recheck.commonName && recheck.commonName.toLowerCase() !== capture.commonName.toLowerCase() ? <Pressable accessibilityRole="button" accessibilityLabel={`Use fresh ID ${recheck.commonName}`} style={styles.inlineUseButton} onPress={() => useRecheckedSpecies(recheck.commonName ?? "")}>
+      {recheck.commonName && recheck.commonName.toLowerCase() !== capture.commonName.toLowerCase() ? <Pressable accessibilityRole="button" accessibilityLabel={`Use fresh ID ${recheck.commonName}`} style={styles.inlineUseButton} onPress={() => useRecheckedSpecies(recheck.commonName ?? "", recheck.canonicalSciName ?? recheck.sciName, recheck.canonicalKey)}>
         <Text style={styles.secondaryButtonText}>Use this species</Text>
       </Pressable> : null}
-      {recheck.alternatives?.length ? <View style={styles.alternativesRow}>{recheck.alternatives.filter((alternative) => alternative.commonName.toLowerCase() !== capture.commonName.toLowerCase()).map((alternative) => <Pressable key={alternative.commonName} accessibilityRole="button" accessibilityLabel={`Use alternative ${alternative.commonName}`} style={styles.inlineUseButton} onPress={() => useRecheckedSpecies(alternative.commonName)}>
+      {recheck.alternatives?.length ? <View style={styles.alternativesRow}>{recheck.alternatives.filter((alternative) => alternative.commonName.toLowerCase() !== capture.commonName.toLowerCase()).map((alternative) => <Pressable key={alternative.commonName} accessibilityRole="button" accessibilityLabel={`Use alternative ${alternative.commonName}`} style={styles.inlineUseButton} onPress={() => useRecheckedSpecies(alternative.commonName, alternative.sciName)}>
         <Text style={styles.secondaryButtonText}>{alternative.commonName}</Text>
       </Pressable>)}</View> : null}
     </View> : null}

@@ -403,7 +403,7 @@ export function DexScreen() {
             {selectedCapture && !correctingId ? <Pressable accessibilityRole="button" accessibilityLabel={`Check or correct ${selectedCapture.commonName} identification`} style={styles.correctButton} onPress={() => setCorrectingId(true)}>
               <Text style={styles.correctButtonText}>Check / edit ID</Text>
             </Pressable> : null}
-            {selectedCapture && correctingId ? <BirdIdCorrectionPanel capture={selectedCapture} onCorrected={(updated) => {
+            {selectedCapture && correctingId ? <BirdIdCorrectionPanel key={selectedCapture.id} capture={selectedCapture} onCorrected={(updated) => {
               setCorrectingId(false);
               setSelected((current) => current ? {
                 ...current,
