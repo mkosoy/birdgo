@@ -364,7 +364,7 @@ export function DexScreen() {
     {content}
     <Modal visible={Boolean(selected)} transparent animationType="fade" onRequestClose={() => photoViewerUri ? setPhotoViewerUri(undefined) : closeEntry()}>
       <View style={styles.modalBackdrop}>
-        <View style={styles.detailCard}>
+        {!photoViewerUri ? <View style={styles.detailCard}>
           <ScrollView showsVerticalScrollIndicator={false}>
             {showDetailImage && detailImageUri
               ? <Pressable accessibilityRole="button" accessibilityLabel={`View ${detailPhotoLabel} full screen`} style={styles.detailHeroWrap} onPress={() => setPhotoViewerUri(detailImageUri)}><Image source={{ uri: detailImageUri }} style={styles.detailHeroPhoto} />{detailUsesReferenceImage ? <View style={[styles.referenceBadge, styles.detailReferenceBadge]}><Text style={styles.referenceBadgeText}>Reference</Text></View> : null}</Pressable>
@@ -424,7 +424,7 @@ export function DexScreen() {
               {selected?.capturedCount ? <Pressable accessibilityRole="button" style={styles.modalRelease} onPress={() => release(selected)}><Text style={styles.modalReleaseText}>Release</Text></Pressable> : null}
             </View>
           </ScrollView>
-        </View>
+        </View> : null}
         {photoViewerUri ? <View style={styles.photoViewerBackdrop}>
           <Image source={{ uri: photoViewerUri }} style={styles.photoViewerImage} resizeMode="contain" />
           <Pressable accessibilityRole="button" accessibilityLabel="Close full screen photo" style={styles.photoViewerClose} onPress={() => setPhotoViewerUri(undefined)}>
