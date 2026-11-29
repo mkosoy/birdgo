@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import * as FileSystem from "expo-file-system";
-import { canonicalizeSpecies, compareBirdIdentification } from "../api";
+import { canonicalizeSpecies, compareBirdIdentification, identifyBird } from "../api";
 import { updateCaptureIdentification } from "../store/collection";
 import { rarityForSpecies } from "../utils/progression";
-import type { BirdComparisonResult, CaptureRecord } from "../types";
+import type { BirdComparisonResult, CaptureRecord, IdentificationResult } from "../types";
 
 interface CorrectionAssessment {
   result: BirdComparisonResult;
@@ -45,6 +45,7 @@ function assessmentCopy(assessment: CorrectionAssessment): string {
 export function BirdIdCorrectionPanel({ capture, onCorrected }: { capture: CaptureRecord; onCorrected: (capture: CaptureRecord) => void }) {
   const [proposedInput, setProposedInput] = useState("");
   const [assessment, setAssessment] = useState<CorrectionAssessment>();
+  const [recheck, setRecheck] = useState<IdentificationResult>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -85,6 +86,34 @@ export function BirdIdCorrectionPanel({ capture, onCorrected }: { capture: Captu
     }
   };
 
+  const runRecheck = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      if (!capture.photoUri) throw new Error("AI re-check needs the saved observation photo.");
+      const imageBase64 = await readPhotoBase64(capture.photoUri);
+      const result = await identifyBird(imageBase64, []);
+      setRecheck(result);
+      const resultName = result.commonName ?? result.sciName;
+      setNotice(resultName && resultName.toLowerCase() !== capture.commonName.toLowerCase()
+        ? `Fresh AI read suggests ${resultName}. Review it below before using it.`
+        : "Fresh AI read still points toward the current ID or remains uncertain.");
+    } catch (recheckError) {
+      setRecheck(undefined);
+      setError(recheckError instanceof Error ? recheckError.message : "Could not re-check this bird ID right now.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const useRecheckedSpecies = (name: string) => {
+    setProposedInput(name);
+    setAssessment(undefined);
+    setNotice(`Review ${name}, compare it with AI if desired, then save the correction.`);
+  };
+
   const saveCorrection = async () => {
     if (busy || !proposedName) return;
     setBusy(true);
@@ -120,6 +149,19 @@ export function BirdIdCorrectionPanel({ capture, onCorrected }: { capture: Captu
     <Text style={styles.copy}>Current ID: {capture.commonName}. Suggest another species; AI compares visible field marks and explains the disagreement. You can still override it.</Text>
     {!capture.photoUri ? <Text style={styles.warning}>No photo is attached, so AI cannot re-check this record. Manual correction is still available.</Text> : null}
     <TextInput value={proposedInput} onChangeText={(value) => { setProposedInput(value); setAssessment(undefined); setNotice(undefined); }} placeholder="Species you think this is" placeholderTextColor="#789086" style={styles.input} autoCapitalize="words" />
+    {capture.photoUri ? <Pressable accessibilityRole="button" accessibilityLabel="Re-run bird identification" disabled={busy} style={[styles.recheckButton, busy && styles.disabled]} onPress={() => void runRecheck()}>
+      {busy && !assessment && !recheck ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Run AI ID again</Text>}
+    </Pressable> : null}
+    {recheck ? <View style={styles.assessmentCard}>
+      <Text style={styles.assessmentTitle}>Fresh AI read: {recheck.commonName ?? recheck.sciName ?? "Uncertain"} · {Math.round(recheck.confidence * 100)}%</Text>
+      {recheck.reasoning ? <Text style={styles.assessmentCopy}>{recheck.reasoning}</Text> : null}
+      {recheck.commonName && recheck.commonName.toLowerCase() !== capture.commonName.toLowerCase() ? <Pressable accessibilityRole="button" accessibilityLabel={`Use fresh ID ${recheck.commonName}`} style={styles.inlineUseButton} onPress={() => useRecheckedSpecies(recheck.commonName ?? "")}>
+        <Text style={styles.secondaryButtonText}>Use this species</Text>
+      </Pressable> : null}
+      {recheck.alternatives?.length ? <View style={styles.alternativesRow}>{recheck.alternatives.filter((alternative) => alternative.commonName.toLowerCase() !== capture.commonName.toLowerCase()).map((alternative) => <Pressable key={alternative.commonName} accessibilityRole="button" accessibilityLabel={`Use alternative ${alternative.commonName}`} style={styles.inlineUseButton} onPress={() => useRecheckedSpecies(alternative.commonName)}>
+        <Text style={styles.secondaryButtonText}>{alternative.commonName}</Text>
+      </Pressable>)}</View> : null}
+    </View> : null}
     {proposedInput.trim() && capture.photoUri ? <Pressable accessibilityRole="button" accessibilityLabel="Compare bird identification" disabled={busy} style={[styles.checkButton, busy && styles.disabled]} onPress={() => void checkId()}>
       {busy && !assessment ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{assessment ? "Check again" : "Check ID with AI"}</Text>}
     </Pressable> : null}
@@ -143,6 +185,10 @@ const styles = StyleSheet.create({
   warning: { color: "#7b6b32", fontSize: 12, lineHeight: 16, fontWeight: "700" },
   input: { minHeight: 42, borderRadius: 10, paddingHorizontal: 11, backgroundColor: "#ffffff", color: "#173c2b", fontSize: 13 },
   checkButton: { minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#2f7d5b" },
+  recheckButton: { minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#4b7d95" },
+  inlineUseButton: { minHeight: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: "#dcebdd", paddingHorizontal: 9 },
+  secondaryButtonText: { color: "#173c2b", fontWeight: "900", fontSize: 11 },
+  alternativesRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   saveButton: { minHeight: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: "#173c2b", paddingHorizontal: 12 },
   disabled: { opacity: 0.6 },
   buttonText: { color: "#fff", fontWeight: "900", fontSize: 12, textAlign: "center" },
