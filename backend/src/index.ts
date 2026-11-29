@@ -36,11 +36,13 @@ const provider: BirdIdProvider = configuredProviderIsValid
   ? configuredProvider as BirdIdProvider
   : process.env.GEMINI_API_KEY
     ? "gemini"
-    : process.env.OPENAI_API_KEY
-      ? "openai"
-      : process.env.HUGGINGFACE_API_KEY
-        ? "huggingface"
+    : process.env.HUGGINGFACE_API_KEY
+      ? "huggingface"
+      : process.env.OPENAI_API_KEY
+        ? "openai"
         : "heuristic";
+const openAiIdentificationEnabled = provider === "openai" || process.env.BIRD_ID_OPENAI_FALLBACK === "true";
+const openAiIdentificationKey = openAiIdentificationEnabled ? process.env.OPENAI_API_KEY : undefined;
 app.use(cors());
 app.use(express.json({ limit: "15mb" }));
 app.use((request, _response, next) => {
@@ -863,7 +865,7 @@ app.post("/api/identify/compare", async (request, response) => {
   try {
     const comparison = await compareBirdIdentification(imageBase64, currentName, proposedName, validHints, {
       gemini: process.env.GEMINI_API_KEY,
-      openai: process.env.OPENAI_API_KEY,
+      openai: openAiIdentificationKey,
     }, process.env.GEMINI_BIRD_MODEL);
     response.json(comparison);
   } catch (error) {
@@ -889,7 +891,7 @@ app.post("/api/identify", async (request, response) => {
     const identification = await identifyBird(imageBase64, validHints, provider, {
       huggingface: process.env.HUGGINGFACE_API_KEY,
       gemini: process.env.GEMINI_API_KEY,
-      openai: process.env.OPENAI_API_KEY,
+      openai: openAiIdentificationKey,
       huggingfaceModel: process.env.HF_BIRD_MODEL,
       geminiModel: process.env.GEMINI_BIRD_MODEL,
     });
