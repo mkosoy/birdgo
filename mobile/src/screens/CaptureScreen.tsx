@@ -132,8 +132,8 @@ function sameAlternativeIdentity(alternative: { commonName: string; sciName?: st
   if (alternative.commonName.toLowerCase() !== result.commonName?.toLowerCase()) return false;
   const alternativeSci = alternative.sciName?.trim().toLowerCase();
   const resultSci = result.sciName?.trim().toLowerCase();
-  if (!alternativeSci) return true;
-  return Boolean(resultSci) && alternativeSci === resultSci;
+  if (!alternativeSci || !resultSci) return true;
+  return alternativeSci === resultSci;
 }
 
 function dateFromExif(exif: unknown): string | undefined {
