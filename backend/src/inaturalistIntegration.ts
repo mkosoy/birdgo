@@ -90,12 +90,16 @@ export async function createInaturalistObservation(accessToken: string, input: I
       const form = new FormData();
       form.append("observation_photo[observation_id]", `${id}`);
       form.append("file", new Blob([bytes], { type: "image/jpeg" }), "birdgo-capture.jpg");
-      const photoResponse = await fetch(`${INATURALIST_API_BASE}/observation_photos`, {
-        method: "POST",
-        headers: { Authorization: apiToken, Accept: "application/json" },
-        body: form,
-      });
-      photoUploaded = photoResponse.ok;
+      try {
+        const photoResponse = await fetch(`${INATURALIST_API_BASE}/observation_photos`, {
+          method: "POST",
+          headers: { Authorization: apiToken, Accept: "application/json" },
+          body: form,
+        });
+        photoUploaded = photoResponse.ok;
+      } catch {
+        photoUploaded = false;
+      }
     }
   }
   return { observationId: id, photoUploaded, url: `https://www.inaturalist.org/observations/${id}` };
