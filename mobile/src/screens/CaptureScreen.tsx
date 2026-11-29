@@ -80,14 +80,39 @@ async function persistPhotoForCapture(uri: string, base64?: string | null): Prom
   }
 }
 
+function exifTimeValue(value: unknown): [number, number, number] | undefined {
+  if (typeof value === "string") {
+    const match = value.match(/^(\d{1,2}):(\d{2}):(\d{2})/);
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+  }
+  if (!Array.isArray(value) || value.length < 3) return undefined;
+  const parts = value.slice(0, 3).map((part) => {
+    if (typeof part === "number") return part;
+    if (part && typeof part === "object" && typeof (part as { numerator?: unknown }).numerator === "number" && typeof (part as { denominator?: unknown }).denominator === "number" && (part as { denominator: number }).denominator) {
+      return (part as { numerator: number }).numerator / (part as { denominator: number }).denominator;
+    }
+    return Number.NaN;
+  });
+  return parts.every(Number.isFinite) ? [parts[0], parts[1], Math.floor(parts[2])] as [number, number, number] : undefined;
+}
+
 function dateFromExif(exif: unknown): string | undefined {
   if (!exif || typeof exif !== "object") return undefined;
   const record = exif as Record<string, unknown>;
-  const raw = record.DateTimeOriginal ?? record.DateTimeDigitized ?? record.DateTime;
-  if (typeof raw !== "string") return undefined;
+  if (typeof record.GPSDateStamp === "string") {
+    const dateMatch = record.GPSDateStamp.match(/^(\d{4}):(\d{2}):(\d{2})/);
+    const time = exifTimeValue(record.GPSTimeStamp);
+    if (dateMatch && time) {
+      const utc = new Date(Date.UTC(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3]), time[0], time[1], time[2]));
+      if (!Number.isNaN(utc.getTime())) return utc.toISOString();
+    }
+  }
+  const raw = record.DateTimeOriginal;
+  const offset = record.OffsetTimeOriginal;
+  if (typeof raw !== "string" || typeof offset !== "string" || !/^[+-]\d{2}:\d{2}$/.test(offset.trim())) return undefined;
   const match = raw.trim().match(/^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
   if (!match) return undefined;
-  const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}`);
+  const date = new Date(`${match[1]}-${match[2]}-${match[3]}T${match[4]}:${match[5]}:${match[6]}${offset.trim()}`);
   return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
 }
 
