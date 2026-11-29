@@ -11,6 +11,7 @@ interface CorrectionAssessment {
   proposedName: string;
   proposedSciName?: string | null;
   canonicalKey?: string;
+  speciesCode?: string;
 }
 
 function cleanBase64(dataUrl: string): string {
@@ -70,6 +71,7 @@ export function BirdIdCorrectionPanel({ capture, onCorrected }: { capture: Captu
       proposedName: raw,
       proposedSciName: canonical?.canonicalSciName ?? canonical?.sciName ?? remembered?.sciName ?? null,
       canonicalKey: canonical?.canonicalKey ?? remembered?.canonicalKey,
+      speciesCode: canonical?.speciesCode,
     };
   };
 
@@ -134,16 +136,21 @@ export function BirdIdCorrectionPanel({ capture, onCorrected }: { capture: Captu
     try {
       const proposal = assessment ?? await resolveProposal();
       const sciName = proposal.proposedSciName ?? null;
+      const recheckSuggested = recheck?.commonName?.toLowerCase() === proposal.proposedName.toLowerCase()
+        || recheck?.alternatives?.some((alternative) => alternative.commonName.toLowerCase() === proposal.proposedName.toLowerCase());
+      const provenanceNote = assessment
+        ? `${assessmentCopy(assessment)}. ${assessment.result.explanation}`
+        : recheckSuggested && recheck
+          ? `Fresh AI re-check suggested this species${recheck.reasoning ? `: ${recheck.reasoning}` : "."}`
+          : "Manually corrected by the observer without AI comparison.";
       const updated = await updateCaptureIdentification(capture.id, {
-        speciesCode: undefined,
+        speciesCode: proposal.speciesCode,
         commonName: proposal.proposedName,
         sciName,
         canonicalKey: proposal.canonicalKey,
         rarity: rarityForSpecies(undefined, proposal.proposedName, false, sciName, proposal.canonicalKey),
         identificationSource: "user-override",
-        identificationNote: assessment
-          ? `${assessmentCopy(assessment)}. ${assessment.result.explanation}`
-          : "Manually corrected by the observer without AI comparison.",
+        identificationNote: provenanceNote,
         identificationOverriddenAt: new Date().toISOString(),
       });
       if (!updated) throw new Error("Could not find that observation record.");
