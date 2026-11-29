@@ -362,7 +362,7 @@ export function DexScreen() {
 
   return <View style={styles.screen}>
     {content}
-    <Modal visible={Boolean(selected)} transparent animationType="fade" onRequestClose={closeEntry}>
+    <Modal visible={Boolean(selected)} transparent animationType="fade" onRequestClose={() => photoViewerUri ? setPhotoViewerUri(undefined) : closeEntry()}>
       <View style={styles.modalBackdrop}>
         <View style={styles.detailCard}>
           <ScrollView showsVerticalScrollIndicator={false}>
@@ -425,6 +425,12 @@ export function DexScreen() {
             </View>
           </ScrollView>
         </View>
+        {photoViewerUri ? <View style={styles.photoViewerBackdrop}>
+          <Image source={{ uri: photoViewerUri }} style={styles.photoViewerImage} resizeMode="contain" />
+          <Pressable accessibilityRole="button" accessibilityLabel="Close full screen photo" style={styles.photoViewerClose} onPress={() => setPhotoViewerUri(undefined)}>
+            <Ionicons name="close" size={24} color="#ffffff" />
+          </Pressable>
+        </View> : null}
       </View>
     </Modal>
     <Modal visible={customizing} transparent animationType="fade" onRequestClose={() => setCustomizing(false)}>
@@ -456,14 +462,6 @@ export function DexScreen() {
             </View>
           </ScrollView>
         </View>
-      </View>
-    </Modal>
-    <Modal visible={Boolean(photoViewerUri)} transparent animationType="fade" onRequestClose={() => setPhotoViewerUri(undefined)}>
-      <View style={styles.photoViewerBackdrop}>
-        {photoViewerUri ? <Image source={{ uri: photoViewerUri }} style={styles.photoViewerImage} resizeMode="contain" /> : null}
-        <Pressable accessibilityRole="button" accessibilityLabel="Close full screen photo" style={styles.photoViewerClose} onPress={() => setPhotoViewerUri(undefined)}>
-          <Ionicons name="close" size={24} color="#ffffff" />
-        </Pressable>
       </View>
     </Modal>
     <Modal visible={Boolean(pendingRelease)} transparent animationType="fade" onRequestClose={() => setPendingRelease(undefined)}>
@@ -593,7 +591,7 @@ const styles = StyleSheet.create({
   detailScientific: { color: "#67786d", fontStyle: "italic", textAlign: "center", marginTop: 2 },
   detailStats: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 6, marginTop: 10 },
   detailStat: { color: "#385144", backgroundColor: "#e7f0e9", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 5, fontSize: 11, fontWeight: "800", overflow: "hidden" },
-  photoViewerBackdrop: { flex: 1, backgroundColor: "#000000f2", alignItems: "center", justifyContent: "center" },
+  photoViewerBackdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "#000000f2", alignItems: "center", justifyContent: "center" },
   photoViewerImage: { width: "100%", height: "100%" },
   photoViewerClose: { position: "absolute", top: 42, right: 18, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: "#ffffff26" },
   detailHeroWrap: { position: "relative" },
