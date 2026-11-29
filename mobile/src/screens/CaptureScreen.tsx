@@ -138,6 +138,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [selectingAlternative, setSelectingAlternative] = useState(false);
+  const [alternativeSelected, setAlternativeSelected] = useState(false);
   const [savedPhotoUri, setSavedPhotoUri] = useState<string | null>(null);
   const { saveCapture, seenSpecies, captures, skyfriends, speciesCaptureCounts, refresh: refreshCollection } = useCollection();
   const [encounterHint, setEncounterHint] = useState<SeenSpecies | undefined>(hint);
@@ -183,6 +184,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
     setEncounterHint(hint);
     setPhotoUri(uri);
     setPhotoTakenAt(takenAt);
+    setAlternativeSelected(false);
     setResult(null);
     setNotice(null);
     setSavedPhotoUri(null);
@@ -225,6 +227,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
       imageAttribution: undefined,
       confidence: alternative.confidence ?? result.confidence,
     });
+    setAlternativeSelected(true);
     setNotice(`Using ${alternative.commonName} from the AI alternatives.`);
   };
 
@@ -347,7 +350,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
         : result.canonicalSciName ?? contextSpecies?.sciName ?? result.sciName;
       const commonName = contextSpecies?.comName ?? result.commonName ?? sciName ?? "Unidentified bird";
       const rarity = rarityForSpecies(contextSpecies?.speciesCode, commonName, contextSpecies?.isNotable, sciName, canonicalKey, contextSpecies?.frequency, contextSpecies?.abundanceCount);
-      const verified = Boolean(result.isBird && result.provider !== "heuristic" && (result.commonName || result.sciName));
+      const verified = Boolean(!alternativeSelected && result.isBird && result.provider !== "heuristic" && (result.commonName || result.sciName));
       const persistentPhotoUri = await persistPhotoForCapture(photoUri, photoBase64);
       const record = await saveCapture({
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
@@ -361,7 +364,8 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
         location,
         rarity,
         verified,
-        identificationSource: verified ? "ai" : contextSpecies ? "nearby-hint" : "ai",
+        identificationSource: alternativeSelected ? "user-override" : verified ? "ai" : contextSpecies ? "nearby-hint" : "ai",
+        ...(alternativeSelected ? { identificationNote: "Observer selected this species from the AI alternatives before saving; the top AI read is not treated as verified.", identificationOverriddenAt: new Date().toISOString() } : {}),
       });
       void shareCaptureWithMultiplayer(record);
       const earnedXp = record.xpAwarded ?? 0;
