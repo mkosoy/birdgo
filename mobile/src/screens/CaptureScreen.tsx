@@ -83,6 +83,7 @@ async function persistPhotoForCapture(uri: string, base64?: string | null): Prom
 export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
+  const pendingAlternativeSelections = useRef(0);
   const [permission, requestPermission] = useCameraPermissions();
   const [cameraType, setCameraType] = useState<CameraType>("back");
   const [photoUri, setPhotoUri] = useState<string | null>(null);
@@ -91,6 +92,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [selectingAlternative, setSelectingAlternative] = useState(false);
   const [savedPhotoUri, setSavedPhotoUri] = useState<string | null>(null);
   const { saveCapture, seenSpecies, captures, skyfriends, speciesCaptureCounts, refresh: refreshCollection } = useCollection();
   const [encounterHint, setEncounterHint] = useState<SeenSpecies | undefined>(hint);
@@ -152,6 +154,8 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
 
   const chooseAlternative = async (alternative: { commonName: string; sciName?: string | null; confidence?: number }) => {
     if (!result || busy) return;
+    pendingAlternativeSelections.current += 1;
+    setSelectingAlternative(true);
     let canonicalKey: string | undefined;
     let canonicalSciName: string | undefined;
     let sciName = alternative.sciName ?? null;
@@ -161,6 +165,8 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
       canonicalSciName = canonical?.canonicalSciName;
       sciName = canonical?.canonicalSciName ?? sciName;
     } catch { /* Alternative still works with its provider-provided identity. */ }
+    pendingAlternativeSelections.current = Math.max(0, pendingAlternativeSelections.current - 1);
+    setSelectingAlternative(pendingAlternativeSelections.current > 0);
     setResult({
       ...result,
       isBird: true,
@@ -263,7 +269,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
   };
 
   const addToCollection = async () => {
-    if (!result || !photoUri || saving || savedPhotoUri) return;
+    if (!result || !photoUri || saving || savedPhotoUri || pendingAlternativeSelections.current > 0) return;
     setSaving(true);
     try {
       let location: Coordinates = SF_COORDS;
@@ -420,7 +426,7 @@ export function CaptureScreen({ hint, onHintConsumed, onCaptureSaved }: Props) {
             <Text style={styles.alternativeText}>{alternative.commonName}</Text>
           </Pressable>)}</View>
         </View> : null}
-        <Pressable disabled={saving || Boolean(savedPhotoUri)} style={[styles.button, (saving || Boolean(savedPhotoUri)) && styles.disabledButton]} onPress={() => void addToCollection()}><Text style={styles.buttonText}>{savedPhotoUri ? "Added to collection" : targetHintApplied || result.isBird ? "Add to collection" : "Save unidentified photo"}</Text></Pressable>
+        <Pressable disabled={saving || selectingAlternative || Boolean(savedPhotoUri)} style={[styles.button, (saving || selectingAlternative || Boolean(savedPhotoUri)) && styles.disabledButton]} onPress={() => void addToCollection()}><Text style={styles.buttonText}>{savedPhotoUri ? "Added to collection" : targetHintApplied || result.isBird ? "Add to collection" : "Save unidentified photo"}</Text></Pressable>
       </View>}
       {notice && <Text style={styles.notice}>{notice}</Text>}
     </View>
